@@ -45,6 +45,9 @@ const CONNECT_SUBSCHEMA = {
         },
         basePath: { type: "string", default: "/" },
         workflowsEnabled: { type: "boolean", default: false },
+        // Connect shows its sign-in gate on every page while nobody is
+        // signed in (Powerhouse connect.app.requireSignIn).
+        requireSignIn: { type: "boolean", default: false },
       },
     },
     packages: {
