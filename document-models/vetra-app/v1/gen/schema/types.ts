@@ -220,6 +220,7 @@ export type TemplateServiceType =
   | "PAPERLESS"
   | "SPECKLE"
   | "LIVEKIT"
+  | "LIVEKIT_RECORDING"
   | "SWITCHBOARD";
 
 export type VetraAppArtifact = {

@@ -124,6 +124,7 @@ enum TemplateServiceType {
   PAPERLESS
   SPECKLE
   LIVEKIT
+  LIVEKIT_RECORDING
 }
 
 type TemplatePackage {

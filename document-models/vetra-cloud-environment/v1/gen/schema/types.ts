@@ -306,6 +306,7 @@ export type VetraCloudEnvironmentServiceType =
   | "PAPERLESS"
   | "SPECKLE"
   | "LIVEKIT"
+  | "LIVEKIT_RECORDING"
   | "SWITCHBOARD";
 
 export type VetraCloudEnvironmentState = {

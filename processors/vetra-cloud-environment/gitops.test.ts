@@ -1066,7 +1066,8 @@ const svc = (
     | "DOCLING"
     | "PAPERLESS"
     | "SPECKLE"
-    | "LIVEKIT",
+    | "LIVEKIT"
+    | "LIVEKIT_RECORDING",
   prefix: string,
   extra: Record<string, unknown> = {},
 ) =>
@@ -1821,6 +1822,21 @@ describe("generateValuesYaml — livekit", () => {
     expect(await render([])).toMatch(/^livekit:\n  enabled: false$/m);
     expect(await render([voice(false)])).toMatch(/^livekit:\n  enabled: false$/m);
     expect(await render([voice(true)])).toMatch(/^livekit:\n  enabled: true$/m);
+  });
+
+  it("turns recording on by its own switch", async () => {
+    const recording = { ...voice(true), type: "LIVEKIT_RECORDING" as const, prefix: "voice-recording" };
+    const both = await generateValuesYaml(
+      dbStub,
+      envState({ services: [voice(true), recording] } as Parameters<typeof envState>[0]),
+      "doc-livekit",
+    );
+    expect(both).toMatch(/^livekit:\n  enabled: true\n  recording:\n    enabled: true$/m);
+    expect(await render([voice(true)])).toMatch(
+      /^livekit:\n  enabled: true\n  recording:\n    enabled: false$/m,
+    );
+    const s = envState({ services: [recording] } as Parameters<typeof envState>[0]);
+    expect(isTypeAtApex(s, "LIVEKIT_RECORDING")).toBe(false);
   });
 
   it("is a service type of the model and never claims the apex", async () => {

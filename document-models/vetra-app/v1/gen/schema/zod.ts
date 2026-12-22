@@ -75,6 +75,7 @@ export const TemplateServiceTypeSchema = z.enum([
   "PAPERLESS",
   "SPECKLE",
   "LIVEKIT",
+  "LIVEKIT_RECORDING",
   "SWITCHBOARD",
 ]);
 
