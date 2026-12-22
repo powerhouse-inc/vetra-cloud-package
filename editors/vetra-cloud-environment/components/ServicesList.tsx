@@ -8,8 +8,8 @@ import type {
 } from "document-models/vetra-cloud-environment/v1";
 import { actions } from "document-models/vetra-cloud-environment/v1";
 
-// The types this editor offers to enable. DOCLING, PAPERLESS, SPECKLE and
-// LIVEKIT are deliberately absent (all are add-ons toggled from vetra.io). DOCLING is
+// The types this editor offers to enable. DOCLING, PAPERLESS, SPECKLE,
+// LIVEKIT and LIVEKIT_RECORDING are deliberately absent (all are add-ons toggled from vetra.io). DOCLING is
 // a real service type (so it has label/prefix entries below and can be enabled
 // programmatically), but it stays internal-only until its per-tenant cost —
 // ~1 CPU / 2Gi plus a 5Gi model volume — is understood in practice. Add it here
@@ -29,7 +29,8 @@ const SERVICE_LABELS: Record<VetraCloudEnvironmentServiceType, string> = {
   DOCLING: "Document Conversion",
   PAPERLESS: "Document Archive",
   SPECKLE: "3D Models",
-  LIVEKIT: "Voice Rooms",
+  LIVEKIT: "LiveKit",
+  LIVEKIT_RECORDING: "LiveKit Recording",
 };
 
 const DEFAULT_PREFIXES: Record<VetraCloudEnvironmentServiceType, string> = {
@@ -41,6 +42,7 @@ const DEFAULT_PREFIXES: Record<VetraCloudEnvironmentServiceType, string> = {
   PAPERLESS: "paperless",
   SPECKLE: "speckle",
   LIVEKIT: "voice",
+  LIVEKIT_RECORDING: "voice-recording",
 };
 
 const SERVICE_STATUS_COLORS: Record<ServiceStatus, { dot: string; label: string }> = {

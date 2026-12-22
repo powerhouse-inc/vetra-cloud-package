@@ -899,17 +899,17 @@ function isSpeckleEnabled(state: VetraCloudEnvironmentState): boolean {
 }
 
 /**
- * Values block for the tenant's LiveKit voice server (vetra.io add-on "Voice
- * Rooms"). Carries only the flag: the chart owns the image, the generated key,
+ * Values block for the tenant's LiveKit voice server (vetra.io add-on
+ * "LiveKit") and its recorder ("LiveKit Recording"). Carries only the flags: the chart owns the image, the generated key,
  * the two dedicated hosts and the LIVEKIT_* env it injects into switchboard.
  * It installs no package: Power Chat, which uses it, is the user's to add.
  * Emitted unconditionally so the key always exists.
  */
 function generateLivekitBlock(state: VetraCloudEnvironmentState): string {
-  const enabled = (state.services ?? []).some(
-    (s) => s.type === "LIVEKIT" && s.enabled,
-  );
-  return `livekit:\n  enabled: ${enabled}`;
+  const on = (type: "LIVEKIT" | "LIVEKIT_RECORDING") =>
+    (state.services ?? []).some((s) => s.type === type && s.enabled);
+  // The chart renders the recorder only next to a voice server.
+  return `livekit:\n  enabled: ${on("LIVEKIT")}\n  recording:\n    enabled: ${on("LIVEKIT_RECORDING")}`;
 }
 
 /**

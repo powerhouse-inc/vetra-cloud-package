@@ -301,3 +301,5 @@ speckle:
   enabled: false
 livekit:
   enabled: false
+  recording:
+    enabled: false

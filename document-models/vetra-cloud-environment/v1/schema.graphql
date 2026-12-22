@@ -112,6 +112,7 @@ enum VetraCloudEnvironmentServiceType {
   PAPERLESS
   SPECKLE
   LIVEKIT
+  LIVEKIT_RECORDING
 }
 
 enum ServiceStatus {
