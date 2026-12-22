@@ -123,6 +123,7 @@ enum TemplateServiceType {
   DOCLING
   PAPERLESS
   SPECKLE
+  LIVEKIT
 }
 
 type TemplatePackage {

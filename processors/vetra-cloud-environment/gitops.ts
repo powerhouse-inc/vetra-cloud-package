@@ -899,6 +899,20 @@ function isSpeckleEnabled(state: VetraCloudEnvironmentState): boolean {
 }
 
 /**
+ * Values block for the tenant's LiveKit voice server (vetra.io add-on "Voice
+ * Rooms"). Carries only the flag: the chart owns the image, the generated key,
+ * the two dedicated hosts and the LIVEKIT_* env it injects into switchboard.
+ * It installs no package: Power Chat, which uses it, is the user's to add.
+ * Emitted unconditionally so the key always exists.
+ */
+function generateLivekitBlock(state: VetraCloudEnvironmentState): string {
+  const enabled = (state.services ?? []).some(
+    (s) => s.type === "LIVEKIT" && s.enabled,
+  );
+  return `livekit:\n  enabled: ${enabled}`;
+}
+
+/**
  * The Powerhouse package that brings the Speckle document model and editor
  * into switchboard and Connect. Auto-installed while the SPECKLE add-on is on;
  * override per processor with the SPECKLE_ADDON_PACKAGE env (`name@version`,
@@ -1099,7 +1113,7 @@ export type GenericHostState = Pick<
  * image and version), and each CLINT agent with a package. A service pinned to
  * the apex of an enabled custom domain has no generated host. Not mirrored:
  * the FUSION image allowlist (process env + async App/licence resolver).
- * Speckle's dedicated host belongs to the chart and is not included.
+ * The dedicated hosts of Speckle and LiveKit belong to the chart and are not included.
  */
 export function routedGenericHosts(hostState: GenericHostState): string[] {
   const state = hostState as VetraCloudEnvironmentState;
@@ -1651,6 +1665,7 @@ export async function generateValuesYaml(
   const doclingBlock = generateDoclingBlock(state);
   const paperlessBlock = generatePaperlessBlock(state);
   const speckleBlock = generateSpeckleBlock(state);
+  const livekitBlock = generateLivekitBlock(state);
   const clintBlock = await generateClintBlock(
     state,
     documentId,
@@ -1945,6 +1960,7 @@ ${clintBlock}
 ${doclingBlock}
 ${paperlessBlock}
 ${speckleBlock}
+${livekitBlock}
 `;
 }
 
