@@ -20,6 +20,7 @@ const SERVICE_ORDER = {
   DOCLING: true,
   PAPERLESS: true,
   SPECKLE: true,
+  LIVEKIT: true,
 } satisfies Record<VetraCloudEnvironmentServiceType, true>;
 const SERVICE_TYPES = Object.keys(
   SERVICE_ORDER,

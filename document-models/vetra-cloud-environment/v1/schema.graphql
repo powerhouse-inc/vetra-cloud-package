@@ -111,6 +111,7 @@ enum VetraCloudEnvironmentServiceType {
   DOCLING
   PAPERLESS
   SPECKLE
+  LIVEKIT
 }
 
 enum ServiceStatus {

@@ -94,6 +94,7 @@ const MODES = ["SHARED", "DEDICATED"] as const;
 const ISSUERS = ["INVITE_CODE", "PUBLISHER_GRANT", "ACHRA_SUBSCRIPTION"] as const;
 const SERVICE_TYPES = [
   "CONNECT", "SWITCHBOARD", "FUSION", "CLINT", "DOCLING", "PAPERLESS", "SPECKLE",
+  "LIVEKIT",
 ] as const;
 const CHANNELS = ["DEV", "STAGING", "LATEST"] as const;
 

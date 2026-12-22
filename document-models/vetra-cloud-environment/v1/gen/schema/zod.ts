@@ -106,6 +106,7 @@ export const VetraCloudEnvironmentServiceTypeSchema = z.enum([
   "FUSION",
   "PAPERLESS",
   "SPECKLE",
+  "LIVEKIT",
   "SWITCHBOARD",
 ]);
 

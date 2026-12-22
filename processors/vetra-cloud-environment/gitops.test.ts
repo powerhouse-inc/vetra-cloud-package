@@ -1065,7 +1065,8 @@ const svc = (
     | "FUSION"
     | "DOCLING"
     | "PAPERLESS"
-    | "SPECKLE",
+    | "SPECKLE"
+    | "LIVEKIT",
   prefix: string,
   extra: Record<string, unknown> = {},
 ) =>
@@ -1800,5 +1801,34 @@ describe("routedGenericHosts mirrors the rendered vetra.io hosts", () => {
     expect([...routedGenericHosts(state)].sort()).toStrictEqual(
       [...new Set(rendered)].sort(),
     );
+  });
+});
+
+describe("generateValuesYaml — livekit", () => {
+  const voice = (enabled: boolean) => ({
+    type: "LIVEKIT" as const,
+    prefix: "voice",
+    enabled,
+  });
+  const render = (services: ReturnType<typeof voice>[]) =>
+    generateValuesYaml(
+      dbStub,
+      envState({ services } as Parameters<typeof envState>[0]),
+      "doc-livekit",
+    );
+
+  it("emits the flag always, and true only while the service is on", async () => {
+    expect(await render([])).toMatch(/^livekit:\n  enabled: false$/m);
+    expect(await render([voice(false)])).toMatch(/^livekit:\n  enabled: false$/m);
+    expect(await render([voice(true)])).toMatch(/^livekit:\n  enabled: true$/m);
+  });
+
+  it("is a service type of the model and never claims the apex", async () => {
+    const { VetraCloudEnvironmentServiceTypeSchema } = await import(
+      "../../document-models/vetra-cloud-environment/v1/gen/schema/zod.js"
+    );
+    expect(VetraCloudEnvironmentServiceTypeSchema.parse("LIVEKIT")).toBe("LIVEKIT");
+    const s = envState({ services: [voice(true)] } as Parameters<typeof envState>[0]);
+    expect(isTypeAtApex(s, "LIVEKIT")).toBe(false);
   });
 });

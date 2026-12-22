@@ -219,6 +219,7 @@ export type TemplateServiceType =
   | "FUSION"
   | "PAPERLESS"
   | "SPECKLE"
+  | "LIVEKIT"
   | "SWITCHBOARD";
 
 export type VetraAppArtifact = {

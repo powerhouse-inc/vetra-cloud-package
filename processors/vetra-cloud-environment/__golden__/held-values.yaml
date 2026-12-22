@@ -294,3 +294,5 @@ paperless:
   enabled: false
 speckle:
   enabled: false
+livekit:
+  enabled: false
