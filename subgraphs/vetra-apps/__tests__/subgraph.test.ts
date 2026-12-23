@@ -84,6 +84,7 @@ describe("VetraAppsSubgraph boot (Review Focus 4)", () => {
       ],
       ["GET", "apps/ci/deployments/:id", { auth: "public" }],
       ["POST", "apps/gate/check", { auth: "public", maxBodyBytes: 1024 }],
+      ["POST", "licences/studio/check", { auth: "public", maxBodyBytes: 1024 }],
       ["GET", "apps/directory/v1/environments", { auth: "renown" }],
     ]);
     const res = await routes[0].handler(

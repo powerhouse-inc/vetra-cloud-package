@@ -80,6 +80,7 @@ import {
 } from "./instances/reconciler.js";
 import { handleGithubWebhook } from "./webhook.js";
 import { createCiRoutes, createRenownCiVerifier } from "./ci.js";
+import { createStudioCheck } from "../vetra-licensing/studio-holder.js";
 import { createGateRoutes } from "./gate/routes.js";
 import { appMarksIn, candidatesIn, listDirectory } from "./directory.js";
 import { holderInstancesFor } from "./plans/holder-view.js";
@@ -485,6 +486,30 @@ export class VetraAppsSubgraph extends BaseSubgraph {
       );
     } catch (err) {
       console.warn(`[vetra-apps] gate route not registered: ${String(err)}`);
+    }
+
+    // The package registry asks here whether a publisher holds a valid Vetra
+    // Studio licence, with REGISTRY_LICENCE_CHECK_TOKEN.
+    // /api/@powerhousedao/vetra-cloud-package/licences/studio/check
+    try {
+      const licensingDb = deps.licensingDb;
+      if (licensingDb) {
+        const check = createStudioCheck({
+          db: licensingDb,
+          token: () => process.env.REGISTRY_LICENCE_CHECK_TOKEN,
+          now: () => new Date().toISOString(),
+          warn: (message) => console.warn(message),
+        });
+        this.routeHandles.push(
+          this.http.post(
+            "licences/studio/check",
+            { auth: "public", maxBodyBytes: 1024 },
+            (request) => check(request),
+          ),
+        );
+      }
+    } catch (err) {
+      console.warn(`[vetra-apps] licence check not registered: ${String(err)}`);
     }
 
     // Directory for an App's own site ("where does my <App> run?"): the
