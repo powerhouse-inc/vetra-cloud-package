@@ -8,7 +8,8 @@
  *
  *  - Vetra made it: a pool, a licence or an App of a licensed owner names it
  *    in tables only our own code writes;
- *  - somebody with a licence, or an admin, signed an operation on it.
+ *  - somebody with a valid Vetra Studio licence, or an admin, signed an
+ *    operation on it.
  *
  * What the document says about itself (its owner, its App, who manages it)
  * proves nothing: whoever creates it chooses the state it starts with, and the
@@ -18,6 +19,7 @@ import type { Kysely } from "kysely";
 import { createHash } from "node:crypto";
 import { createSignatureVerifier, fetchDelegationCredential } from "@renown/sdk/node";
 import { childLogger } from "document-model";
+import { holdsStudioLicence } from "../../subgraphs/vetra-licensing/studio-holder.js";
 
 const logger = childLogger(["vetra-cloud-environment-deploy-gate"]);
 
@@ -34,6 +36,15 @@ export function deployGateMode(env: NodeJS.ProcessEnv = process.env): DeployGate
   const value = env.VETRA_DEPLOY_GATE?.trim().toLowerCase();
   return value === "report" || value === "off" ? value : "enforce";
 }
+
+/**
+ * VETRA_DEPLOY_LICENCE=enforce: a signature counts only with a valid Vetra
+ * Studio licence. Until then any licence, also a lapsed one, still counts and
+ * the log names whom the stricter rule would refuse.
+ */
+export type DeployLicenceMode = "enforce" | "report";
+export const deployLicenceMode = (env: NodeJS.ProcessEnv = process.env): DeployLicenceMode =>
+  env.VETRA_DEPLOY_LICENCE?.trim().toLowerCase() === "enforce" ? "enforce" : "report";
 
 /** The parts of an operation the gate reads. */
 export interface SignedOperation {
@@ -62,6 +73,7 @@ export interface DeployGateDeps {
   delegated(address: string, chainId: number, appDid: string): Promise<boolean>;
   admins(): string[];
   now(): number;
+  licence: DeployLicenceMode;
 }
 
 export interface DeployGate {
@@ -164,6 +176,15 @@ export function createDeployGate(deps: DeployGateDeps): DeployGate {
         .executeTakeFirst(),
     ));
 
+  /** Whether this signer may have something new deployed. */
+  const mayDeploy = async (documentId: string, address: string): Promise<boolean> => {
+    if (deps.admins().includes(address)) return true;
+    if (await first(holdsStudioLicence(licensingDb, address, new Date(deps.now()).toISOString()))) return true;
+    if (deps.licence === "enforce" || !(await licensed(address))) return false;
+    logger.warn(`Would refuse environment ${documentId}: ${address} has no valid Vetra Studio licence`);
+    return true;
+  };
+
   const approval = (documentId: string) =>
     db
       .selectFrom(APPROVALS_TABLE)
@@ -231,7 +252,7 @@ export function createDeployGate(deps: DeployGateDeps): DeployGate {
       if (!operation.action?.context?.signer?.user?.address) return;
       if (await approval(documentId)) return;
       const address = await signerOf(documentId, operation, deps);
-      if (!address || !(await licensed(address))) return;
+      if (!address || !(await mayDeploy(documentId, address))) return;
       await approve(documentId, `signed by ${address}`);
       logger.info(`Environment ${documentId} may be deployed: signed by ${address}`);
     },

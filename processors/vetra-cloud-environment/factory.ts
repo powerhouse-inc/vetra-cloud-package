@@ -16,6 +16,7 @@ import {
   createDeployGate,
   delegatedByRenown,
   deployGateMode,
+  deployLicenceMode,
   setUpDeployGate,
 } from "./deploy-gate.js";
 import { childLogger } from "document-model";
@@ -96,6 +97,7 @@ export const vetraCloudEnvironmentFactoryBuilder: ProcessorFactoryBuilder =
       delegated: delegatedByRenown,
       admins: adminsFromEnv,
       now: Date.now,
+      licence: deployLicenceMode(),
     });
     const processor = new VetraCloudEnvironmentProcessor(
       db,

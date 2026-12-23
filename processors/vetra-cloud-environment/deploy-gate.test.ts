@@ -9,10 +9,12 @@ import {
   createDeployGate,
   type DeployGateDeps,
   deployGateMode,
+  deployLicenceMode,
   setUpDeployGate,
   type SignedOperation,
 } from "./deploy-gate.js";
 import { up } from "./migrations.js";
+import { STUDIO_APP_ID } from "../../subgraphs/vetra-licensing/studio-app.js";
 import { VetraCloudEnvironmentProcessor } from "./processor.js";
 
 const synced = vi.hoisted(() => vi.fn(async () => undefined));
@@ -25,6 +27,8 @@ const NOW = Date.parse("2026-12-23T10:00:00.000Z");
 const HOLDER = `0x${"a".repeat(40)}`;
 const STRANGER = `0x${"b".repeat(40)}`;
 const ADMIN = `0x${"c".repeat(40)}`;
+const LAPSED = `0x${"d".repeat(40)}`;
+const CUSTOMER = `0x${"e".repeat(40)}`;
 
 let db: Kysely<any>;
 let licensingDb: Kysely<any>;
@@ -40,7 +44,8 @@ beforeEach(async () => {
     columns
       .reduce((t, c) => t.addColumn(c, "text"), on.schema.createTable(name))
       .execute();
-  await table(licensingDb, "app_license_grants", "license_id", "user_address");
+  await table(licensingDb, "app_license_grants", "license_id", "app_id", "user_address");
+  await table(licensingDb, "license_lifecycle", "license_id", "status", "end_at");
   await table(licensingDb, "license_environments", "environment_id");
   await table(licensingDb, "app_warm_pool", "environment_id");
   await table(appsDb, "apps", "id", "owner_address", "production_environment_id");
@@ -48,10 +53,23 @@ beforeEach(async () => {
   await licensingDb
     .insertInto("app_license_grants")
     // As a wallet writes it, with capitals.
-    .values({ license_id: "l", user_address: `0x${"A".repeat(40)}` })
+    .values([
+      { license_id: "l", app_id: STUDIO_APP_ID, user_address: `0x${"A".repeat(40)}` },
+      { license_id: "old", app_id: STUDIO_APP_ID, user_address: LAPSED },
+      { license_id: "other", app_id: "some-app", user_address: CUSTOMER },
+    ])
+    .execute();
+  await licensingDb
+    .insertInto("license_lifecycle")
+    .values([
+      { license_id: "l", status: "ACTIVE", end_at: "2027-01-01T00:00:00.000Z" },
+      // Over, but not yet recorded as such.
+      { license_id: "old", status: "ACTIVE", end_at: "2026-12-01T00:00:00.000Z" },
+      { license_id: "other", status: "ACTIVE", end_at: null },
+    ])
     .execute();
   await setUpDeployGate(db, licensingDb, [ADMIN], NOW);
-  deps = { db, licensingDb, appsDb, delegated: async () => true, admins: () => [ADMIN], now: () => NOW };
+  deps = { db, licensingDb, appsDb, delegated: async () => true, admins: () => [ADMIN], now: () => NOW, licence: "enforce" };
 });
 afterEach(async () => {
   vi.useRealTimers();
@@ -84,6 +102,27 @@ describe("a reason to deploy", () => {
   it("is the signature of somebody with a licence, or of an admin", async () => {
     expect(await after(await signed("env", HOLDER))).toBe(`signed by ${HOLDER}`);
     expect(await after(await signed("env2", ADMIN), "env2")).toContain(ADMIN);
+  });
+
+  it("isn't a lapsed Studio licence, nor one for somebody's App", async () => {
+    for (const address of [LAPSED, CUSTOMER]) {
+      expect(await after(await signed("env", address))).toBeNull();
+    }
+  });
+
+  it("is still any licence while the stricter rule only reports", async () => {
+    deps.licence = "report";
+    for (const address of [LAPSED, CUSTOMER]) {
+      expect(await after(await signed(address, address), address)).toBe(`signed by ${address}`);
+    }
+    expect(await after(await signed("env", STRANGER))).toBeNull();
+  });
+
+  it("doesn't take back an approval when the licence ends", async () => {
+    const gate = createDeployGate(deps);
+    await gate.observe("env", await signed("env", HOLDER));
+    await licensingDb.updateTable("license_lifecycle").set({ status: "EXPIRED" }).execute();
+    expect(await gate.reason("env")).toBe(`signed by ${HOLDER}`);
   });
 
   it("stays, also when a later operation is the server's own", async () => {
@@ -210,4 +249,9 @@ it("is on unless it is told otherwise", () => {
   expect(deployGateMode({})).toBe("enforce");
   expect(deployGateMode({ VETRA_DEPLOY_GATE: "typo" })).toBe("enforce");
   expect(deployGateMode({ VETRA_DEPLOY_GATE: "report" })).toBe("report");
+});
+
+it("only reports the stricter licence rule unless told to enforce it", () => {
+  expect(deployLicenceMode({})).toBe("report");
+  expect(deployLicenceMode({ VETRA_DEPLOY_LICENCE: "enforce" })).toBe("enforce");
 });
