@@ -11,6 +11,7 @@ import type {
   WarmPoolLookup,
 } from "./app-image-project.js";
 import { childLogger } from "document-model";
+import { type DeployGate, type DeployGateMode, RECHECK_AFTER_MS } from "./deploy-gate.js";
 import type { SecretsService } from "../../subgraphs/vetra-cloud-secrets/services/secrets-service.js";
 
 const logger = childLogger(["vetra-cloud-environment-processor"]);
@@ -29,6 +30,10 @@ export class VetraCloudEnvironmentProcessor implements IProcessor {
   private resolveAppImageProject: AppImageProjectResolver | null;
   private isWarm: WarmPoolLookup | null;
   private isHeld: HoldLookup | null;
+  /** Who may have an environment deployed (deploy-gate.ts); null: anyone (tests). */
+  private gate: DeployGate | null;
+  private gateMode: DeployGateMode;
+  private rechecks = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(
     relationalDb: Kysely<DB>,
@@ -38,7 +43,11 @@ export class VetraCloudEnvironmentProcessor implements IProcessor {
     resolveAppImageProject: AppImageProjectResolver | null = null,
     isWarm: WarmPoolLookup | null = null,
     isHeld: HoldLookup | null = null,
+    gate: DeployGate | null = null,
+    gateMode: DeployGateMode = "enforce",
   ) {
+    this.gate = gate;
+    this.gateMode = gateMode;
     this.isWarm = isWarm;
     this.isHeld = isHeld;
     this.resolveAppImageProject = resolveAppImageProject;
@@ -97,6 +106,18 @@ export class VetraCloudEnvironmentProcessor implements IProcessor {
         `Processing ${lastByDocument.size} environment(s) ` +
         `(deduplicated from ${operations.filter((o) => o.context.documentType === "powerhouse/vetra-cloud-environment").length} operations)`,
       );
+    }
+
+    // Every operation, not only the last: any may carry the signature.
+    if (this.gate && this.gateMode !== "off") {
+      for (const { operation, context } of operations) {
+        if (!lastByDocument.has(context.documentId)) continue;
+        try {
+          await this.gate.observe(context.documentId, operation);
+        } catch (err) {
+          logger.error(`Couldn't check who signed for ${context.documentId}: ${String(err)}`);
+        }
+      }
     }
 
     for (const [documentId, { operation, context }] of lastByDocument) {
@@ -207,30 +228,8 @@ export class VetraCloudEnvironmentProcessor implements IProcessor {
 
       // Only sync to git when changes are approved
       if (status === "CHANGES_APPROVED") {
-        logger.info(`Triggering gitops sync for "${label}"`);
-        try {
-          await syncEnvironment(
-            this.relationalDb,
-            state,
-            documentId,
-            this.secretsService,
-            this.resolveAppImageProject,
-            this.isWarm,
-            this.isHeld,
-          );
-          logger.info(`Gitops sync completed for "${label}"`);
-
-          // Re-check status before dispatching to avoid duplicate transitions
-          // when multiple processor instances process the same document
-          const freshDoc = await this.documentView.get<VetraCloudEnvironmentDocument>(documentId);
-          const freshStatus = freshDoc?.state?.global?.status;
-          if (freshStatus !== "CHANGES_APPROVED") {
-            logger.info(`Skipping MARK_CHANGES_PUSHED for "${label}" — status already changed to ${freshStatus}`);
-          } else {
-            await this.dispatchAction(documentId, markChangesPushed({}));
-          }
-        } catch (error) {
-          logger.error(`Gitops sync failed for "${label}": ${String(error)}`);
+        if (await this.mayDeploy(documentId, label, 0)) {
+          await this.deploy(documentId, label, state);
         }
       } else if (status === "STOPPED") {
         // Housekeeping sleep: re-render so the chart sees global.disabled=true
@@ -262,6 +261,90 @@ export class VetraCloudEnvironmentProcessor implements IProcessor {
         // renders via the CHANGES_APPROVED path above.
         logger.info(`Skipping gitops sync for "${label}" (status: ${status})`);
       }
+    }
+  }
+
+  /**
+   * Whether an approved environment may be deployed. Without a reason nothing
+   * is rendered, and it is looked at again a few times: Vetra's own code may
+   * write its row only after it approved the environment.
+   */
+  private async mayDeploy(documentId: string, label: string, attempt: number): Promise<boolean> {
+    if (!this.gate || this.gateMode === "off") return true;
+    let reason: string | null = null;
+    try {
+      reason = await this.gate.reason(documentId);
+    } catch (err) {
+      // Unknown isn't yes. The next look may be able to tell.
+      logger.error(`Couldn't check who may deploy "${label}" (${documentId}): ${String(err)}`);
+    }
+    if (reason) {
+      this.forget(documentId);
+      return true;
+    }
+    if (this.gateMode === "report") {
+      logger.warn(`Would refuse to deploy "${label}" (${documentId}): nobody with a licence asked for it`);
+      return true;
+    }
+    this.forget(documentId);
+    const delay = RECHECK_AFTER_MS[attempt];
+    if (delay === undefined) {
+      logger.error(
+        `Refusing to deploy "${label}" (${documentId}): no one with a licence signed for it, and Vetra didn't make it.`,
+      );
+      return false;
+    }
+    const timer = setTimeout(() => {
+      this.rechecks.delete(documentId);
+      void this.recheck(documentId, attempt + 1);
+    }, delay);
+    timer.unref?.();
+    this.rechecks.set(documentId, timer);
+    return false;
+  }
+
+  private forget(documentId: string): void {
+    clearTimeout(this.rechecks.get(documentId));
+    this.rechecks.delete(documentId);
+  }
+
+  private async recheck(documentId: string, attempt: number): Promise<void> {
+    try {
+      const doc = await this.documentView.get<VetraCloudEnvironmentDocument>(documentId);
+      const state = doc?.state?.global;
+      if (state?.status !== "CHANGES_APPROVED") return;
+      const label = state.label ?? documentId;
+      if (await this.mayDeploy(documentId, label, attempt)) await this.deploy(documentId, label, state);
+    } catch (err) {
+      logger.error(`Couldn't look at ${documentId} again: ${String(err)}`);
+    }
+  }
+
+  private async deploy(documentId: string, label: string, state: VetraCloudEnvironmentState): Promise<void> {
+    logger.info(`Triggering gitops sync for "${label}"`);
+    try {
+      await syncEnvironment(
+        this.relationalDb,
+        state,
+        documentId,
+        this.secretsService,
+        this.resolveAppImageProject,
+        this.isWarm,
+        this.isHeld,
+      );
+      logger.info(`Gitops sync completed for "${label}"`);
+
+      // Re-check status before dispatching to avoid duplicate transitions
+      // when multiple processor instances process the same document
+      const freshDoc = await this.documentView.get<VetraCloudEnvironmentDocument>(documentId);
+      const freshStatus = freshDoc?.state?.global?.status;
+      if (freshStatus !== "CHANGES_APPROVED") {
+        logger.info(`Skipping MARK_CHANGES_PUSHED for "${label}" — status already changed to ${freshStatus}`);
+      } else {
+        await this.dispatchAction(documentId, markChangesPushed({}));
+      }
+    } catch (error) {
+      logger.error(`Gitops sync failed for "${label}": ${String(error)}`);
     }
   }
 
@@ -304,7 +387,9 @@ export class VetraCloudEnvironmentProcessor implements IProcessor {
     return deletedNodeId;
   }
 
-  async onDisconnect() {}
+  async onDisconnect() {
+    for (const id of [...this.rechecks.keys()]) this.forget(id);
+  }
 }
 
 /**
