@@ -11,6 +11,13 @@ import { VetraCloudEnvironmentProcessor } from "./processor.js";
 import { up } from "./migrations.js";
 import { createWarmLookup } from "./warm-lookup.js";
 import { createAppImageProjectResolver } from "./app-image-project.js";
+import {
+  adminsFromEnv,
+  createDeployGate,
+  delegatedByRenown,
+  deployGateMode,
+  setUpDeployGate,
+} from "./deploy-gate.js";
 import { childLogger } from "document-model";
 import type { SecretsDB } from "../../subgraphs/vetra-cloud-secrets/db/schema.js";
 import { up as upSecrets } from "../../subgraphs/vetra-cloud-secrets/db/migrations.js";
@@ -80,6 +87,16 @@ export const vetraCloudEnvironmentFactoryBuilder: ProcessorFactoryBuilder =
     )) as unknown as Kysely<any>;
     // Licensing's pool (Sektar) first, then own plans' pools (phase 3 slice 8).
     const isWarm = createWarmLookup(licensingDb, appsDb);
+    const taken = await setUpDeployGate(db, licensingDb, adminsFromEnv(), Date.now());
+    if (taken > 0) logger.info(`Deploy gate: ${taken} running environment(s) taken over`);
+    const gate = createDeployGate({
+      db,
+      licensingDb,
+      appsDb,
+      delegated: delegatedByRenown,
+      admins: adminsFromEnv,
+      now: Date.now,
+    });
     const processor = new VetraCloudEnvironmentProcessor(
       db,
       module.dispatch,
@@ -102,6 +119,8 @@ export const vetraCloudEnvironmentFactoryBuilder: ProcessorFactoryBuilder =
           .where("environment_id", "=", documentId)
           .executeTakeFirst()
           .then(Boolean),
+      gate,
+      deployGateMode(),
     );
 
     return [
