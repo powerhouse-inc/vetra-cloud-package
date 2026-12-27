@@ -1,5 +1,6 @@
-import { REACTOR_SCHEMA, type IReactorClient } from "@powerhousedao/reactor";
+import type { IReactorClient } from "@powerhousedao/reactor";
 import type { Kysely } from "kysely";
+import { REACTOR_SCHEMA } from "../../shared/reactor-constants.js";
 
 /** The reactor-client calls the existence check needs. */
 export type EnvExistenceClient = Pick<IReactorClient, "isDocumentIdTaken" | "get">;

@@ -1,5 +1,5 @@
 import { BaseSubgraph } from "@powerhousedao/reactor-api";
-import { DocumentChangeType } from "@powerhousedao/reactor";
+import { DOCUMENT_CHANGE } from "../../shared/reactor-constants.js";
 import type { DocumentNode } from "graphql";
 import type { Kysely } from "kysely";
 import { schema } from "./schema.js";
@@ -241,7 +241,7 @@ export class VetraStudioPoolSubgraph extends BaseSubgraph {
     this.unsubscribeDocumentDeleted = this.reactorClient.subscribe(
       { type: ENV_DOC_TYPE },
       (event) => {
-        if (event.type !== DocumentChangeType.Deleted) return;
+        if ((event.type as string) !== DOCUMENT_CHANGE.Deleted) return;
         const id = event.context?.childId;
         if (!id) return;
         void this.reconcileDeletedEnvironment(envDb, id, secretsService);

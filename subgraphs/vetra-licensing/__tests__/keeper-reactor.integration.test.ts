@@ -3,6 +3,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { Kysely } from "kysely";
 import { PGliteDialect } from "kysely-pglite-dialect";
 import { ReactorBuilder, ReactorClientBuilder } from "@powerhousedao/reactor";
+import { createTestSigner } from "../../../shared/test-signer.js";
 import { actions } from "document-models/app-owner-license";
 import { actions as appActions } from "document-models/vetra-app";
 import { createReactorAppDocStore } from "../../vetra-apps/app-doc-store.js";
@@ -74,6 +75,7 @@ describe("LicenseKeeper against a real reactor", () => {
   beforeAll(async () => {
     clock = BASE;
     client = await new ReactorClientBuilder()
+      .withSigner(await createTestSigner())
       .withReactorBuilder(
         new ReactorBuilder().withDocumentModelSources([...documentModels]),
       )

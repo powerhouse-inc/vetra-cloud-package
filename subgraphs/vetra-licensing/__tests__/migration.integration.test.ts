@@ -3,6 +3,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { Kysely } from "kysely";
 import { PGliteDialect } from "kysely-pglite-dialect";
 import { ReactorBuilder, ReactorClientBuilder } from "@powerhousedao/reactor";
+import { createTestSigner } from "../../../shared/test-signer.js";
 import { createPresignedHeader, type Action } from "document-model";
 import { actions as appActions, utils as appUtils } from "document-models/vetra-app";
 import { actions as licenseActions } from "document-models/app-owner-license";
@@ -221,6 +222,7 @@ const rawState = async (id: string) =>
 
 beforeAll(async () => {
   client = await new ReactorClientBuilder()
+    .withSigner(await createTestSigner())
     .withReactorBuilder(new ReactorBuilder().withDocumentModelSources([...documentModels]))
     .build();
   db = new Kysely<VetraLicensingDB>({ dialect: new PGliteDialect(new PGlite()) });
@@ -423,7 +425,7 @@ describe("startup migration on production-shaped data", { timeout: 60_000 }, () 
         { license_id: ids.L5, kind: "PRO-old", user_did: didOf(HOLDER_C) },
         { license_id: ids.L6, kind: "PRO", user_did: didOf(HOLDER_C) },
         ...(await db.selectFrom("app_license_grants").select(["license_id", "kind", "user_did"]).where("app_id", "=", STUDIO_APP_ID).execute()),
-      ].sort((a, b) => a.license_id.localeCompare(b.license_id)));
+      ].sort((a, b) => (a.license_id < b.license_id ? -1 : 1)));
     // L4 has no grant row: migrated, still unauthorised (held), no lifecycle row.
     expect((await reads.licenceRecord(ids.L4))!.kind).toBe("PRO");
 

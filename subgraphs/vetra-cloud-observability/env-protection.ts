@@ -1,5 +1,5 @@
 import type { Kysely } from "kysely";
-import { DocumentChangeType } from "@powerhousedao/reactor";
+import { DOCUMENT_CHANGE } from "../../shared/reactor-constants.js";
 import { documentModel as envDocumentModel } from "../../document-models/vetra-cloud-environment/v1/index.js";
 import type { ObservabilityDB } from "./db/schema.js";
 
@@ -533,8 +533,8 @@ export function envChangeProtector(
   logger: Pick<Console, "warn">,
 ): (event: { type: string; documents: unknown[] }) => void {
   return (event) => {
-    const created: string = DocumentChangeType.Created;
-    const updated: string = DocumentChangeType.Updated;
+    const created: string = DOCUMENT_CHANGE.Created;
+    const updated: string = DOCUMENT_CHANGE.Updated;
     if (event.type !== created && event.type !== updated) return;
     for (const doc of event.documents) {
       const env = envProtectionTargetOf(doc);

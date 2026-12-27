@@ -1,3 +1,4 @@
+import type { Action } from "document-model";
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
@@ -10,6 +11,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { Kysely } from "kysely";
 import { PGliteDialect } from "kysely-pglite-dialect";
 import { ReactorBuilder, ReactorClientBuilder } from "@powerhousedao/reactor";
+import { createTestSigner } from "../../../shared/test-signer.js";
 import { actions as appActions } from "document-models/vetra-app";
 import { actions as licenseActions } from "document-models/app-owner-license";
 import {
@@ -112,28 +114,17 @@ const did = (address: string) => `did:pkh:eip155:1:${address}`;
 const T0 = Date.parse("2026-11-10T12:00:00.000Z");
 const HOUR = 3_600_000;
 const ref = (v: string) => `cr.vetra.io/acme/web:${v}`;
-const SIGNATURE: [string, string, string, string, string] = [
-  "0",
-  "k",
-  "hash",
-  "prev",
-  "0xsig",
-];
 /**
  * An action as a holder's wallet signs it in vetra.to. The reactor client
  * keeps a signed action's signer (it signs only unsigned ones with its own,
- * system, signer); this test reactor verifies no signature.
+ * system, signer).
  */
-const signedBy = <A extends object>(address: string, action: A) => ({
-  ...action,
-  context: {
-    signer: {
-      user: { address, networkId: "eip155:1", chainId: 1 },
-      app: { name: "vetra.to", key: "k" },
-      signatures: [SIGNATURE],
-    },
-  },
-});
+const signedBy = async (address: string, documentId: string, action: Action): Promise<Action> => {
+  const user = { address, networkId: "eip155", chainId: 1 };
+  const signer = await createTestSigner("vetra.to", user);
+  const signature = await signer.signAction(action, { documentId, branch: "main" });
+  return { ...action, context: { signer: { user, app: signer.app, signatures: [signature] } } };
+};
 
 type Client = Awaited<ReturnType<ReactorClientBuilder["build"]>>;
 
@@ -260,6 +251,7 @@ describe("app release rollout against a real reactor + real database", () => {
 
   beforeAll(async () => {
     client = await new ReactorClientBuilder()
+      .withSigner(await createTestSigner())
       .withReactorBuilder(
         new ReactorBuilder().withDocumentModelSources([...documentModels]),
       )
@@ -710,10 +702,7 @@ describe("app release rollout against a real reactor + real database", () => {
     const one = envOf[did(CUSTOMER_1)]!;
     await expect(
       envs.execute(one, [
-        signedBy(
-          CUSTOMER_1,
-          setServiceVersion({ type: "FUSION", version: "1.1.0" }),
-        ),
+        await signedBy(CUSTOMER_1, one, setServiceVersion({ type: "FUSION", version: "1.1.0" })),
       ]),
     ).rejects.toThrow(/ManagedByTemplate/);
     expect(await fusionVersion(one)).toBe("1.0.0");

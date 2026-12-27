@@ -3,6 +3,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { Kysely } from "kysely";
 import { PGliteDialect } from "kysely-pglite-dialect";
 import { ReactorBuilder, ReactorClientBuilder } from "@powerhousedao/reactor";
+import { createTestSigner } from "../../../shared/test-signer.js";
 import { actions as licenseActions } from "document-models/app-owner-license";
 import { actions as appActions, utils as appUtils } from "document-models/vetra-app";
 import { createPresignedHeader } from "document-model";
@@ -34,6 +35,7 @@ const didOf = (a: string) => `did:pkh:eip155:1:${a}`;
 /** A fresh reactor + licensing db, and the migration's deps over them. */
 async function world(input: { legacy: "none" | "empty-namespace" | "tables"; appRows?: { id: string; status: string }[] }) {
   const client = await new ReactorClientBuilder()
+    .withSigner(await createTestSigner())
     .withReactorBuilder(new ReactorBuilder().withDocumentModelSources([...documentModels]))
     .build();
   const db = new Kysely<VetraLicensingDB>({ dialect: new PGliteDialect(new PGlite()) });

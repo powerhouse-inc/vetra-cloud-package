@@ -4,6 +4,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { Kysely } from "kysely";
 import { PGliteDialect } from "kysely-pglite-dialect";
 import { ReactorBuilder, ReactorClientBuilder } from "@powerhousedao/reactor";
+import { createTestSigner } from "../../../shared/test-signer.js";
 import { documentModels } from "../../../document-models/document-models.js";
 import { createReactorAppDocStore } from "../../vetra-apps/app-doc-store.js";
 import { up } from "../db/migrations.js";
@@ -57,6 +58,7 @@ export async function codeOf(p: Promise<unknown>): Promise<unknown> {
  */
 export async function createPublisherHarness() {
   const client = await new ReactorClientBuilder()
+    .withSigner(await createTestSigner())
     .withReactorBuilder(new ReactorBuilder().withDocumentModelSources([...documentModels]))
     .build();
   const db = new Kysely<VetraLicensingDB>({ dialect: new PGliteDialect(new PGlite()) });
