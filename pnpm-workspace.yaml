@@ -45,6 +45,15 @@ minimumReleaseAgeExclude:
   - '@renown/sdk'
   - 'document-model'
   - '@powerhousedao/reactor-group'
+  - '@powerhousedao/connect-core@6.3.13'
+  - '@powerhousedao/devtools@6.3.13'
+  - '@powerhousedao/host-core@6.3.13'
+  - '@powerhousedao/ph-run@6.3.13'
+  - '@powerhousedao/pieces-framework@6.3.13'
+  - '@powerhousedao/reactor-privacy@6.3.13'
+  - '@powerhousedao/reactor-router@6.3.13'
+  - '@powerhousedao/reactor-workflow@6.3.13'
+  - '@powerhousedao/workflow@6.3.13'
 
 overrides:
   '@openfeature/core': ^1.9.2
