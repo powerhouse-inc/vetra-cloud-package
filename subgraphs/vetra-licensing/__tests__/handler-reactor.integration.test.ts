@@ -3,6 +3,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { Kysely } from "kysely";
 import { PGliteDialect } from "kysely-pglite-dialect";
 import { ReactorBuilder, ReactorClientBuilder } from "@powerhousedao/reactor";
+import { createTestSigner } from "../../../shared/test-signer.js";
 import { actions as appActions } from "document-models/vetra-app";
 import { actions as licenseActions } from "document-models/app-owner-license";
 import { markChangesPushed, markDeploymentStarted, reportDeploymentSucceeded } from "document-models/vetra-cloud-environment";
@@ -72,6 +73,7 @@ describe("AppLicenseHandler against a real reactor + real database", () => {
 
   beforeAll(async () => {
     client = await new ReactorClientBuilder()
+      .withSigner(await createTestSigner())
       .withReactorBuilder(new ReactorBuilder().withDocumentModelSources([...documentModels]))
       .build();
     db = new Kysely<VetraLicensingDB>({ dialect: new PGliteDialect(new PGlite()) });
