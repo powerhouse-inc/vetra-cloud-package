@@ -11,6 +11,7 @@ import type {
   VetraCloudEnvironmentState,
   VetraCloudRessourceSize,
 } from "../../document-models/vetra-cloud-environment/index.js";
+import { backupFolder } from "./backup-folders.js";
 import { livekitPort } from "./livekit-ports.js";
 import type { DB } from "./schema.js";
 import { MANAGED_MARKER, computeOrphanTenantDirs, isManagedValues } from "./gc.js";
@@ -1481,6 +1482,18 @@ const PREVIEW_DB_RESOURCES = `      requests:
       limits:
         memory: 512Mi`;
 
+/**
+ * Rendered with global.disabled=true: workload, ingress and database go.
+ * STOPPED is the housekeeping sleep, which can be woken.
+ */
+const DISABLED_STATUSES = new Set<string>(["TERMINATING", "DESTROYED", "ARCHIVED", "STOPPED"]);
+
+function needsDatabase(state: VetraCloudEnvironmentState): boolean {
+  return (
+    isFusionHost(state) || state.services.some((s) => s.type === "SWITCHBOARD" && s.enabled)
+  );
+}
+
 export async function generateValuesYaml(
   db: Kysely<DB>,
   state: VetraCloudEnvironmentState,
@@ -1489,6 +1502,8 @@ export async function generateValuesYaml(
   resolveAppImageProject: AppImageProjectResolver | null = null,
   isWarm: WarmPoolLookup | null = null,
   isHeld: HoldLookup | null = null,
+  /** Where the database is backed up (backup-folders.ts); null: the usual folder. */
+  backupFolderName: string | null = null,
 ): Promise<string> {
   const subdomain = state.genericSubdomain!;
   const tenantId = getTenantId(subdomain, documentId);
@@ -1547,20 +1562,12 @@ export async function generateValuesYaml(
     APP_RESOURCE_MAP[effectiveAppSize(state, switchboardService)];
   // Connect uses its own flat spec, not APP_RESOURCE_MAP — see CONNECT_RESOURCES.
   const connectResources = CONNECT_RESOURCES;
-  // STOPPED = housekeeping sleep (wakeable): renders global.disabled=true so the
-  // workload + ingress are removed, but the namespace/PVC/secrets/cert remain.
-  const DISABLED_STATUSES = new Set([
-    "TERMINATING",
-    "DESTROYED",
-    "ARCHIVED",
-    "STOPPED",
-  ]);
   const disabled = DISABLED_STATUSES.has(state.status);
   // Postgres is only needed when Switchboard is enabled — Connect-only envs
   // (e.g. admin-style apex deployments) can skip the ~60-90s CNPG bootstrap
   // and the associated 50Gi Hetzner volume. Toggling Switchboard on later
   // flips this back to true and CNPG comes up then.
-  const databaseEnabled = switchboardEnabled || fusionHost;
+  const databaseEnabled = needsDatabase(state);
   // PR previews: small throwaway DB (empty data, no backups), see isPreviewEnv.
   const preview = isPreviewEnv(state);
   // Previews need no durable attachments: the chart's attachments PVC is
@@ -1784,7 +1791,9 @@ database:
       maxClientConnections: 400
     backup:
       enabled: ${!preview && warm?.rehearsal !== true}
-      destinationPath: s3://powerhouse-cnpg-backups/${tenantId}/
+      destinationPath: s3://powerhouse-cnpg-backups/${tenantId}/${
+        backupFolderName ? `\n      serverName: ${backupFolderName}` : ""
+      }
       endpointURL: https://hel1.your-objectstorage.com
       credentialsSecret: s3-credentials
       retentionPolicy: 180d
@@ -2195,6 +2204,11 @@ async function syncEnvironmentEphemeral(
       resolveAppImageProject,
       isWarm,
       isHeld,
+      await backupFolder(
+        db,
+        tenantId,
+        needsDatabase(state) && !DISABLED_STATUSES.has(state.status),
+      ),
     );
     writeFileSync(valuesPath, yaml, "utf-8");
     logger.info(`Wrote values file to ${valuesPath}`);
@@ -2221,14 +2235,6 @@ async function syncEnvironmentEphemeral(
     // else is a live update (initial provision, approval, service toggle,
     // version bump, custom-domain change, etc.).
     logger.info(`Changes detected: ${hasChanges}`);
-    // STOPPED = housekeeping sleep (wakeable): renders global.disabled=true so the
-  // workload + ingress are removed, but the namespace/PVC/secrets/cert remain.
-  const DISABLED_STATUSES = new Set([
-    "TERMINATING",
-    "DESTROYED",
-    "ARCHIVED",
-    "STOPPED",
-  ]);
     const statusLabel = DISABLED_STATUSES.has(state.status) ? "disable" : "update";
     const commitMsg = `chore(${tenantId}): ${statusLabel} tenant — synced from vetra-cloud-environment`;
     logger.info(`Committing: ${commitMsg}`);

@@ -3,7 +3,9 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Kysely } from "kysely";
+import { PGlite } from "@electric-sql/pglite";
+import { Kysely } from "kysely";
+import { PGliteDialect } from "kysely-pglite-dialect";
 import {
   deleteEnvironmentFromGitops,
   gcOrphanTenantDirs,
@@ -12,6 +14,7 @@ import {
   syncEnvironment,
 } from "./gitops.js";
 import { MANAGED_MARKER } from "./gc.js";
+import { up } from "./migrations.js";
 import type { VetraCloudEnvironmentState } from "../../document-models/vetra-cloud-environment/index.js";
 import type { DB } from "./schema.js";
 
@@ -61,7 +64,7 @@ function seedDirs(root: string, bare: string, paths: string[], managed = true): 
 
 const files = (bare: string) => runGit(["ls-tree", "-r", "--name-only", "main"], bare).split("\n");
 
-const dbStub = {} as Kysely<DB>;
+let db: Kysely<DB>;
 
 function state(over: Partial<VetraCloudEnvironmentState> = {}): VetraCloudEnvironmentState {
   return {
@@ -97,7 +100,9 @@ describe("gitops directory per env role", () => {
   let bare: string;
   const prev: Record<string, string | undefined> = {};
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    db = new Kysely<DB>({ dialect: new PGliteDialect(new PGlite()) });
+    await up(db as Kysely<any>);
     root = mkdtempSync(join(tmpdir(), "gitops-dirs-test-"));
     bare = setupRemote(root);
     for (const k of ["GITOPS_REPO_URL", "GITOPS_REPO_PATH", "GITOPS_BRANCH", "GITOPS_REMOTE", "GITOPS_WORK_DIR", "GITOPS_GITHUB_PAT"]) {
@@ -110,7 +115,8 @@ describe("gitops directory per env role", () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await db.destroy();
     for (const [k, v] of Object.entries(prev)) {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
@@ -129,33 +135,47 @@ describe("gitops directory per env role", () => {
   });
 
   it("a preview env is written under previews/<tenantId>, a standalone env under tenants/<tenantId>", async () => {
-    await syncEnvironment(dbStub, state({ app: PREVIEW }), DOC);
+    await syncEnvironment(db, state({ app: PREVIEW }), DOC);
     expect(files(bare)).toContain(`previews/${TENANT}/powerhouse-values.yaml`);
     expect(files(bare)).not.toContain(`tenants/${TENANT}/powerhouse-values.yaml`);
 
     const DOC2 = "12345678-0000-0000-0000-000000000000";
-    await syncEnvironment(dbStub, state({ genericSubdomain: "bold-bear" }), DOC2);
+    await syncEnvironment(db, state({ genericSubdomain: "bold-bear" }), DOC2);
     expect(files(bare)).toContain(`tenants/${getTenantId("bold-bear", DOC2)}/powerhouse-values.yaml`);
   });
 
   it("terminating stops what is deployed, and deploys nothing that isn't", async () => {
     const path = `tenants/${TENANT}/powerhouse-values.yaml`;
     const dying = state({ status: "TERMINATING" });
-    await syncEnvironment(dbStub, dying, DOC);
+    await syncEnvironment(db, dying, DOC);
     expect(files(bare)).not.toContain(path);
-    await syncEnvironment(dbStub, state(), DOC);
+    await syncEnvironment(db, state(), DOC);
     expect(runGit(["show", `main:${path}`], bare)).toMatch(/^ {2}disabled: false$/m);
-    await syncEnvironment(dbStub, dying, DOC);
+    await syncEnvironment(db, dying, DOC);
     expect(runGit(["show", `main:${path}`], bare)).toMatch(/^ {2}disabled: true$/m);
   });
 
+  it("a database made anew after terminating is backed up to a folder of its own", async () => {
+    const path = `tenants/${TENANT}/powerhouse-values.yaml`;
+    const services = [{ type: "SWITCHBOARD", prefix: "switchboard", enabled: true }] as never;
+    const folder = async (status: VetraCloudEnvironmentState["status"]) => {
+      await syncEnvironment(db, state({ services, status }), DOC);
+      return /^ {6}serverName: (.*)$/m.exec(runGit(["show", `main:${path}`], bare))?.[1];
+    };
+    expect(await folder("CHANGES_APPROVED")).toBeUndefined();
+    expect(await folder("TERMINATING")).toBeUndefined();
+    const anew = await folder("CHANGES_APPROVED");
+    expect(anew).toMatch(new RegExp(`^${TENANT}-pg-\\d{14}$`));
+    expect(await folder("CHANGES_APPROVED")).toBe(anew);
+  });
+
   it("a role change moves the dir: the other root's copy is removed on write", async () => {
-    await syncEnvironment(dbStub, state({ app: PRODUCTION }), DOC);
+    await syncEnvironment(db, state({ app: PRODUCTION }), DOC);
     expect(files(bare)).toContain(`tenants/${TENANT}/powerhouse-values.yaml`);
-    await syncEnvironment(dbStub, state({ app: PREVIEW }), DOC);
+    await syncEnvironment(db, state({ app: PREVIEW }), DOC);
     expect(files(bare)).toContain(`previews/${TENANT}/powerhouse-values.yaml`);
     expect(files(bare)).not.toContain(`tenants/${TENANT}/powerhouse-values.yaml`);
-    await syncEnvironment(dbStub, state({ app: null }), DOC);
+    await syncEnvironment(db, state({ app: null }), DOC);
     expect(files(bare)).toContain(`tenants/${TENANT}/powerhouse-values.yaml`);
     expect(files(bare)).not.toContain(`previews/${TENANT}/powerhouse-values.yaml`);
   });
