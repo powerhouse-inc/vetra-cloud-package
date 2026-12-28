@@ -223,6 +223,15 @@ export async function up(db: Kysely<any>): Promise<void> {
     .ifNotExists()
     .execute();
 
+  // UDP ports of the voice servers (livekit-ports.ts). Not derived from
+  // documents: emptied, running environments would get other ports.
+  await db.schema
+    .createTable("livekit_ports")
+    .addColumn("tenantId", "varchar(255)", (col) => col.primaryKey())
+    .addColumn("port", "integer", (col) => col.notNull().unique())
+    .ifNotExists()
+    .execute();
+
   // CLINT agents now expose endpoints via pull (see
   // docs/superpowers/specs/2026-05-01-clint-endpoints-pull-design.md).
   // Drop the legacy token table if a previous version created it.
@@ -234,5 +243,6 @@ export async function up(db: Kysely<any>): Promise<void> {
 }
 
 export async function down(db: Kysely<any>): Promise<void> {
+  await db.schema.dropTable("livekit_ports").execute();
   await db.schema.dropTable("environments").execute();
 }

@@ -11,6 +11,7 @@ import type {
   VetraCloudEnvironmentState,
   VetraCloudRessourceSize,
 } from "../../document-models/vetra-cloud-environment/index.js";
+import { livekitPort } from "./livekit-ports.js";
 import type { DB } from "./schema.js";
 import { MANAGED_MARKER, computeOrphanTenantDirs, isManagedValues } from "./gc.js";
 import { isStudioAgentPackage } from "../../shared/studio-package.js";
@@ -900,16 +901,25 @@ function isSpeckleEnabled(state: VetraCloudEnvironmentState): boolean {
 
 /**
  * Values block for the tenant's LiveKit voice server (vetra.io add-on
- * "LiveKit") and its recorder ("LiveKit Recording"). Carries only the flags: the chart owns the image, the generated key,
- * the two dedicated hosts and the LIVEKIT_* env it injects into switchboard.
+ * "LiveKit") and its recorder ("LiveKit Recording"). Carries only the flags and
+ * the UDP port: the chart owns the image, the generated key, the two dedicated
+ * hosts and the LIVEKIT_* env it injects into switchboard.
  * It installs no package: Power Chat, which uses it, is the user's to add.
  * Emitted unconditionally so the key always exists.
  */
-function generateLivekitBlock(state: VetraCloudEnvironmentState): string {
+async function generateLivekitBlock(
+  db: Kysely<DB>,
+  state: VetraCloudEnvironmentState,
+  tenantId: string,
+): Promise<string> {
   const on = (type: "LIVEKIT" | "LIVEKIT_RECORDING") =>
     (state.services ?? []).some((s) => s.type === type && s.enabled);
+  const port = on("LIVEKIT") ? await livekitPort(db, tenantId) : null;
   // The chart renders the recorder only next to a voice server.
-  return `livekit:\n  enabled: ${on("LIVEKIT")}\n  recording:\n    enabled: ${on("LIVEKIT_RECORDING")}`;
+  return (
+    `livekit:\n  enabled: ${on("LIVEKIT")}\n  recording:\n    enabled: ${on("LIVEKIT_RECORDING")}` +
+    (port === null ? "" : `\n  udp:\n    port: ${port}`)
+  );
 }
 
 /**
@@ -1665,7 +1675,7 @@ export async function generateValuesYaml(
   const doclingBlock = generateDoclingBlock(state);
   const paperlessBlock = generatePaperlessBlock(state);
   const speckleBlock = generateSpeckleBlock(state);
-  const livekitBlock = generateLivekitBlock(state);
+  const livekitBlock = await generateLivekitBlock(db, state, tenantId);
   const clintBlock = await generateClintBlock(
     state,
     documentId,

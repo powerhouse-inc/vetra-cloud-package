@@ -79,6 +79,13 @@ export interface Environments {
   pinnedVersion: string | null;
 }
 
+/** The UDP port of a tenant's voice server; see livekit-ports.ts. */
+export interface LivekitPorts {
+  tenantId: string;
+  port: number;
+}
+
 export interface DB {
   environments: Environments;
+  livekit_ports: LivekitPorts;
 }
