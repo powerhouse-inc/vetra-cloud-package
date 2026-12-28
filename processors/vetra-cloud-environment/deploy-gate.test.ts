@@ -243,6 +243,12 @@ describe("the processor", () => {
     await make(state(STRANGER, "STOPPED")).onOperations([op("env", state(STRANGER, "STOPPED"))]);
     expect(synced).toHaveBeenCalledTimes(2);
   });
+
+  it("stops an environment that is terminated, whoever asked for it", async () => {
+    const dying = state(STRANGER, "TERMINATING");
+    await make(dying).onOperations([op("env", dying)]);
+    expect(synced).toHaveBeenCalledTimes(1);
+  });
 });
 
 it("is on unless it is told otherwise", () => {
