@@ -6,6 +6,7 @@ export type AppAuditRow = Selectable<AppAuditTable>;
 
 /** Every action the audit log records (spec section 10). Later slices add theirs here. */
 export const AUDIT_ACTIONS = [
+  "app.deleted",
   "plan.created",
   "plan.updated",
   "plan.target_set",

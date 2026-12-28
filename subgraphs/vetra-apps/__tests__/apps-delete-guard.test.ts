@@ -11,6 +11,7 @@ import { digest, seedLicence, seedRelease } from "./instances-fixtures.js";
 import { reconcileInstancesOnce } from "../instances/reconciler.js";
 import { insertPlan } from "../plans/repo.js";
 import { deleteApp } from "../service.js";
+import { appAuditFor } from "../audit/service.js";
 import { getApp } from "../repo.js";
 import { upsertAppSetting } from "../settings/repo.js";
 
@@ -101,5 +102,38 @@ describe("deleteApp guard for customer instances (plan 7 Task 13)", () => {
   it("deletes an App with plans but no holders, as today", async () => {
     await plan();
     expect(await deleteApp(h.deps, owner, appId, false)).toBe(true);
+  });
+});
+
+describe("who deleted an App", () => {
+  const admin = { ...owner, address: "0x2222222222222222222222222222222222222222", isAdmin: true };
+
+  it("is in its log, which an admin still reads afterwards", async () => {
+    const app = await getApp(h.db, appId);
+    await deleteApp(h.deps, { ...owner, source: "console" }, appId, true);
+    const { entries } = await appAuditFor(h.deps, admin, appId);
+    expect(entries[0]).toMatchObject({
+      actor: OWNER,
+      source: "console",
+      action: "app.deleted",
+      subject: app!.slug,
+    });
+    expect(JSON.parse(entries[0].detail)).toEqual({
+      environmentId: app!.production_environment_id,
+      environmentDeleted: true,
+    });
+  });
+
+  it("says when the environment stayed", async () => {
+    await deleteApp(h.deps, owner, appId, false);
+    const { entries } = await appAuditFor(h.deps, admin, appId);
+    expect(JSON.parse(entries[0].detail)).toMatchObject({ environmentDeleted: false });
+  });
+
+  it("is nobody else's business", async () => {
+    await deleteApp(h.deps, owner, appId, false);
+    await expect(appAuditFor(h.deps, owner, appId)).rejects.toMatchObject({
+      extensions: { code: "NOT_FOUND" },
+    });
   });
 });

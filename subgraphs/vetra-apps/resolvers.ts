@@ -958,7 +958,7 @@ export function createResolvers(deps: AppsDeps) {
         ctx: AppsContext,
       ) =>
         guard(deps, "deleteApp", () =>
-          deleteApp(deps, requireCaller(ctx), appId, deleteEnvironments),
+          deleteApp(deps, person(ctx), appId, deleteEnvironments),
         ),
       openAppSetupPullRequest: (
         _: unknown,

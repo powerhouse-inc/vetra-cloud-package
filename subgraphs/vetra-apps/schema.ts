@@ -551,7 +551,7 @@ export const schema: DocumentNode = gql`
     actor: String!
     "console | api | policy | system | ci"
     source: String!
-    "plan.created | plan.updated | plan.target_set | plan.retired | setting.set | setting.deleted | role.granted | role.removed | instance.status | release.recorded | build.recorded | gate.token_issued | gate.token_rotated | backup.requested | backup.failed | restore.started | restore.finished"
+    "app.deleted | plan.created | plan.updated | plan.target_set | plan.retired | setting.set | setting.deleted | role.granted | role.removed | instance.status | release.recorded | build.recorded | gate.token_issued | gate.token_rotated | backup.requested | backup.failed | restore.started | restore.finished"
     action: String!
     "plan:<id> | setting:<SCOPE>/<NAME> | role:<address> | instance:<id> | release:<version>"
     subject: String!
