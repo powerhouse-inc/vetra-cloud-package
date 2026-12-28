@@ -127,3 +127,45 @@ describe("sleepStudio", () => {
     await expect(r.VetraHousekeepingMutations.sleepStudio({}, { host: "s.vetra.io" }, ctxNoAuth())).rejects.toThrow("FORBIDDEN");
   });
 });
+
+describe("whose studio it is", () => {
+  const state = {
+    host: "a.vetra.io",
+    envId: "e1",
+    subdomain: "a",
+    owner: "0x1",
+    status: "SLEEPING" as const,
+  };
+  const prevInternalKey = process.env.HOUSEKEEPING_INTERNAL_KEY;
+
+  beforeEach(() => {
+    process.env.HOUSEKEEPING_INTERNAL_KEY = INTERNAL_KEY;
+  });
+  afterEach(() => {
+    process.env.HOUSEKEEPING_INTERNAL_KEY = prevInternalKey;
+  });
+
+  const r = createResolvers(makeDeps({ powerState: async () => state, wake: async () => state }));
+  const ask = {
+    studioPowerState: r.VetraHousekeepingQueries.studioPowerState,
+    wakeStudio: r.VetraHousekeepingMutations.wakeStudio,
+  };
+
+  test.each(["studioPowerState", "wakeStudio"] as const)(
+    "%s tells a visitor only whether it sleeps",
+    async (name) => {
+      expect(await ask[name]({}, { host: state.host }, ctxNoAuth())).toEqual({
+        ...state,
+        envId: null,
+        owner: null,
+      });
+    },
+  );
+
+  test.each(["studioPowerState", "wakeStudio"] as const)(
+    "%s tells the internal service everything",
+    async (name) => {
+      expect(await ask[name]({}, { host: state.host }, ctxWithKey())).toEqual(state);
+    },
+  );
+});

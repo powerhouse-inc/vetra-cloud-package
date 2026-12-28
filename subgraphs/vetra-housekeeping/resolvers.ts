@@ -102,16 +102,27 @@ function requireInternalOrAdmin(ctx: AuthContext): void {
   requireAdmin(ctx);
 }
 
+/**
+ * What anyone who knows a host may learn: whether it sleeps. Whose it is and
+ * the environment's id go to the internal service and admins only.
+ */
+function forCaller(ctx: AuthContext, state: StudioPowerStateResult): StudioPowerStateResult {
+  try {
+    requireInternalOrAdmin(ctx);
+    return state;
+  } catch {
+    return { ...state, envId: null, owner: null };
+  }
+}
+
 export function createResolvers(deps: HousekeepingDeps): Record<string, any> {
   return {
     Query: {
       VetraHousekeeping: () => ({}),
     },
     VetraHousekeepingQueries: {
-      studioPowerState: (
-        _p: unknown,
-        args: { host: string },
-      ) => deps.powerState(args.host),
+      studioPowerState: async (_p: unknown, args: { host: string }, ctx: AuthContext) =>
+        forCaller(ctx, await deps.powerState(args.host)),
       // Read-only ops view of the idle detector — admin only (exposes owners/hosts).
       studioActivity: (_p: unknown, _a: unknown, ctx: AuthContext) => {
         requireAdmin(ctx);
@@ -141,7 +152,8 @@ export function createResolvers(deps: HousekeepingDeps): Record<string, any> {
       // and it only ever wakes a STOPPED env — so it needs no admin token, which
       // is what lets the long-running activator call it without an expiring
       // credential. Worst case is a wasted wake that re-sleeps within the window.
-      wakeStudio: (_p: unknown, args: { host: string }) => deps.wake(args.host),
+      wakeStudio: async (_p: unknown, args: { host: string }, ctx: AuthContext) =>
+        forCaller(ctx, await deps.wake(args.host)),
     },
   };
 }
