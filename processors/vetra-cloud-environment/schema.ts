@@ -85,7 +85,17 @@ export interface LivekitPorts {
   port: number;
 }
 
+/** Where a tenant's database is backed up; see backup-folders.ts. */
+export interface DatabaseBackupFolders {
+  tenantId: string;
+  /** NULL: the usual one, named after the database. */
+  folder: string | null;
+  /** Whether it was last deployed with a database. */
+  hasDatabase: boolean;
+}
+
 export interface DB {
   environments: Environments;
   livekit_ports: LivekitPorts;
+  database_backup_folders: DatabaseBackupFolders;
 }

@@ -232,6 +232,16 @@ export async function up(db: Kysely<any>): Promise<void> {
     .ifNotExists()
     .execute();
 
+  // Backup folders of the tenants' databases (backup-folders.ts). Not derived
+  // from documents either.
+  await db.schema
+    .createTable("database_backup_folders")
+    .addColumn("tenantId", "varchar(255)", (col) => col.primaryKey())
+    .addColumn("folder", "varchar(255)")
+    .addColumn("hasDatabase", "boolean", (col) => col.notNull())
+    .ifNotExists()
+    .execute();
+
   // CLINT agents now expose endpoints via pull (see
   // docs/superpowers/specs/2026-05-01-clint-endpoints-pull-design.md).
   // Drop the legacy token table if a previous version created it.
@@ -243,6 +253,7 @@ export async function up(db: Kysely<any>): Promise<void> {
 }
 
 export async function down(db: Kysely<any>): Promise<void> {
+  await db.schema.dropTable("database_backup_folders").execute();
   await db.schema.dropTable("livekit_ports").execute();
   await db.schema.dropTable("environments").execute();
 }
