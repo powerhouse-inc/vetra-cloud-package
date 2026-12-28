@@ -82,6 +82,11 @@ export type DumpResolverDeps = {
   access?: EnvAccess;
 };
 
+/** Before anything is looked up, so a stranger can't tell which environments exist. */
+function requireSignIn(ctx: Caller | undefined): void {
+  if (!ctx?.user?.address) throw new Error("UNAUTHENTICATED");
+}
+
 export function createDumpResolvers(deps: DumpResolverDeps) {
   const {
     repo,
@@ -106,6 +111,7 @@ export function createDumpResolvers(deps: DumpResolverDeps) {
         args: { tenantId: string },
         ctx: Caller,
       ) => {
+        requireSignIn(ctx);
         const env = await loadEnv(envDb, args.tenantId);
         await authorizeDump(access, { caller: ctx.user?.address ?? null, env });
 
@@ -127,6 +133,7 @@ export function createDumpResolvers(deps: DumpResolverDeps) {
         args: { tenantId: string },
         ctx: Caller,
       ) => {
+        requireSignIn(ctx);
         const env = await loadEnv(envDb, args.tenantId);
         await authorizeDump(access, { caller: ctx.user?.address ?? null, env });
         return (await restores.listByTenant(args.tenantId)).map(restoreToGraphql);
@@ -138,6 +145,7 @@ export function createDumpResolvers(deps: DumpResolverDeps) {
         args: { tenantId: string },
         ctx: Caller,
       ) => {
+        requireSignIn(ctx);
         const env = await loadEnv(envDb, args.tenantId);
         await authorizeDump(access, { caller: ctx.user?.address ?? null, env });
         // authorizeDump already throws ENV_NOT_FOUND for a missing env;
@@ -165,6 +173,7 @@ export function createDumpResolvers(deps: DumpResolverDeps) {
         args: { dumpId: string },
         ctx: Caller,
       ) => {
+        requireSignIn(ctx);
         const row = await repo.getById(args.dumpId);
         if (!row) throw new Error("DUMP_NOT_FOUND");
 
@@ -202,6 +211,7 @@ export function createDumpResolvers(deps: DumpResolverDeps) {
         args: { dumpId: string },
         ctx: Caller,
       ) => {
+        requireSignIn(ctx);
         const dump = await repo.getById(args.dumpId);
         if (!dump) throw new Error("DUMP_NOT_FOUND");
         const env = await loadEnv(envDb, dump.tenantId);

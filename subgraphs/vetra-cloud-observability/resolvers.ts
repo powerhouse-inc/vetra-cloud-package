@@ -173,8 +173,12 @@ export function createResolvers(
   );
   const packageRegistryResolvers = createPackageRegistryResolver({ envDb, dispatch, access });
 
-  /** Throws UNAUTHENTICATED / ENV_NOT_FOUND / FORBIDDEN unless the caller may view the tenant's environment. */
-  async function assertCanView(ctx: AuthAwareContext | undefined, tenantId: string): Promise<void> {
+  /** Throws UNAUTHENTICATED / ENV_NOT_FOUND / FORBIDDEN unless the caller may view the environment. */
+  async function assertCanView(
+    ctx: AuthAwareContext | undefined,
+    value: string,
+    by: "tenantId" | "id" = "tenantId",
+  ): Promise<void> {
     const callerAddress = ctx?.user?.address?.toLowerCase();
     if (!callerAddress) throw new Error("UNAUTHENTICATED");
     const isAdmin = callerIsAdmin(ctx ?? {}, callerAddress);
@@ -182,7 +186,7 @@ export function createResolvers(
     const envRow = (await envDb
       .selectFrom("environments")
       .select(["owner", "ownerOrgId", "appId"])
-      .where("tenantId", "=", tenantId)
+      .where(by, "=", value)
       .where("deployedAt", "is not", null)
       .executeTakeFirst()) as EnvAccessFields | undefined;
     if (!envRow) throw new Error("ENV_NOT_FOUND");
@@ -638,7 +642,9 @@ export function createResolvers(
       environmentReleaseHistory: async (
         _parent: unknown,
         { documentId, limit }: { documentId: string; limit?: number | null },
+        ctx?: AuthAwareContext,
       ) => {
+        await assertCanView(ctx, documentId, "id");
         const capped = Math.min(limit ?? 20, 100);
         const rows = await db
           .selectFrom("release_history")
@@ -663,7 +669,9 @@ export function createResolvers(
       clintRuntimeEndpointsByEnv: async (
         _parent: unknown,
         { documentId }: { documentId: string },
+        ctx?: AuthAwareContext,
       ) => {
+        await assertCanView(ctx, documentId, "id");
         const rows = await db
           .selectFrom("clint_runtime_endpoints")
           .select(["prefix", "endpointId", "type", "port", "status", "lastSeen"])

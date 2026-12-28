@@ -62,6 +62,12 @@ const getQuery = () => resolvers.Query;
 
 describe("resolvers", () => {
   describe("observability access", () => {
+    /** These two take the environment's document id; its tenant's is seeded as `doc-<tenant>`. */
+    const byDocument =
+      (resolver: any) =>
+      (parent: unknown, { tenantId }: { tenantId: string }, ctx: unknown) =>
+        resolver(parent, { documentId: `doc-${tenantId}` }, ctx);
+
     const stubs = {
       environmentStatus: () => getQuery().environmentStatus,
       environmentPods: () => getQuery().environmentPods,
@@ -73,6 +79,8 @@ describe("resolvers", () => {
       httpLatency: () => getQuery().httpLatency,
       logs: () => getQuery().logs,
       errorLogs: () => getQuery().errorLogs,
+      environmentReleaseHistory: () => byDocument(getQuery().environmentReleaseHistory),
+      clintRuntimeEndpointsByEnv: () => byDocument(getQuery().clintRuntimeEndpointsByEnv),
     };
     const names = Object.keys(stubs) as (keyof typeof stubs)[];
 
@@ -99,7 +107,7 @@ describe("resolvers", () => {
     it("refuses the owner of one that Vetra never deployed", async () => {
       await envDb
         .insertInto("environments")
-        .values({ id: "system", tenantId: "kube-system", owner: OWNER, deployedAt: null })
+        .values({ id: "doc-kube-system", tenantId: "kube-system", owner: OWNER, deployedAt: null })
         .execute();
       for (const name of names) {
         await expect(
@@ -138,6 +146,9 @@ describe("resolvers", () => {
       expect(
         await getQuery().environmentEvents(undefined, { tenantId: "tenant-1" }, ownerCtx),
       ).toEqual([]);
+      for (const name of ["environmentReleaseHistory", "clintRuntimeEndpointsByEnv"] as const) {
+        expect(await stubs[name]()(undefined, { tenantId: "tenant-1" }, ownerCtx)).toEqual([]);
+      }
     });
 
     it("serves an admin", async () => {
