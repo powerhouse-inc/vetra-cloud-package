@@ -183,6 +183,7 @@ export function createResolvers(
       .selectFrom("environments")
       .select(["owner", "ownerOrgId", "appId"])
       .where("tenantId", "=", tenantId)
+      .where("deployedAt", "is not", null)
       .executeTakeFirst()) as EnvAccessFields | undefined;
     if (!envRow) throw new Error("ENV_NOT_FOUND");
 

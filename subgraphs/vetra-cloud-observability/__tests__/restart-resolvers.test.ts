@@ -12,10 +12,11 @@ function envDbStub(envOwner: string | null) {
   return {
     selectFrom: () => ({
       select: () => ({
-        where: () => ({
-          executeTakeFirst: async () =>
-            envOwner === null ? undefined : { tenantId: TENANT, owner: envOwner },
-        }),
+        where() {
+          return this;
+        },
+        executeTakeFirst: async () =>
+          envOwner === null ? undefined : { tenantId: TENANT, owner: envOwner },
       }),
     }),
   };

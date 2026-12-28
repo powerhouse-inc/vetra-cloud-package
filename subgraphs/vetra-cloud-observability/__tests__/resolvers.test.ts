@@ -1,5 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
-import { Kysely } from "kysely";
+import { Kysely, sql } from "kysely";
 import { PGliteDialect } from "kysely-pglite-dialect";
 import { up } from "../db/migrations.js";
 import type { ObservabilityDB } from "../db/schema.js";
@@ -38,6 +38,7 @@ beforeEach(async () => {
     .addColumn("owner", "varchar(255)")
     .addColumn("ownerOrgId", "varchar(255)")
     .addColumn("appId", "varchar(255)")
+    .addColumn("deployedAt", "timestamptz", (col) => col.defaultTo(sql`now()`))
     .execute();
   await seedEnv("tenant-1", OWNER);
   await seedEnv("unknown-tenant", OWNER);
@@ -85,6 +86,18 @@ describe("resolvers", () => {
         await expect(
           stubs[name]()(undefined, { tenantId: "tenant-1" }, { user: { address: "0xabc" } }),
         ).rejects.toThrow("FORBIDDEN");
+      }
+    });
+
+    it("refuses the owner of one that Vetra never deployed", async () => {
+      await envDb
+        .insertInto("environments")
+        .values({ id: "system", tenantId: "kube-system", owner: OWNER, deployedAt: null })
+        .execute();
+      for (const name of names) {
+        await expect(
+          stubs[name]()(undefined, { tenantId: "kube-system" }, ownerCtx),
+        ).rejects.toThrow("ENV_NOT_FOUND");
       }
     });
 

@@ -26,12 +26,13 @@ function envDbStub(envOwner: string | null, status = "READY") {
   return {
     selectFrom: () => ({
       select: () => ({
-        where: () => ({
-          executeTakeFirst: async () =>
-            envOwner === null
-              ? undefined
-              : { id: "doc-1", tenantId: TENANT, owner: envOwner, status },
-        }),
+        where() {
+          return this;
+        },
+        executeTakeFirst: async () =>
+          envOwner === null
+            ? undefined
+            : { id: "doc-1", tenantId: TENANT, owner: envOwner, status },
       }),
     }),
   };
