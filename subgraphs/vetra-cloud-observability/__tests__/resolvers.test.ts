@@ -66,6 +66,13 @@ describe("resolvers", () => {
       environmentStatus: () => getQuery().environmentStatus,
       environmentPods: () => getQuery().environmentPods,
       environmentEvents: () => getQuery().environmentEvents,
+      cpuUsage: () => getQuery().cpuUsage,
+      memoryUsage: () => getQuery().memoryUsage,
+      podRestartRate: () => getQuery().podRestartRate,
+      httpRequestRate: () => getQuery().httpRequestRate,
+      httpLatency: () => getQuery().httpLatency,
+      logs: () => getQuery().logs,
+      errorLogs: () => getQuery().errorLogs,
     };
     const names = Object.keys(stubs) as (keyof typeof stubs)[];
 
@@ -342,7 +349,7 @@ describe("resolvers", () => {
       const result = await getQuery().cpuUsage(undefined, {
         tenantId: "tenant-1",
         range: "FIVE_MIN",
-      });
+      }, ownerCtx);
 
       expect(result).toHaveLength(1);
       expect(result[0].label).toBe("connect-pod-abc");
@@ -390,7 +397,7 @@ describe("resolvers", () => {
         service: null,
         since: "FIVE_MIN",
         limit: 50,
-      });
+      }, ownerCtx);
 
       expect(result).toHaveLength(2);
       expect(result[0].line).toBe("log line one");
