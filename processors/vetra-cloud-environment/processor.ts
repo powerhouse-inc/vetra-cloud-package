@@ -231,13 +231,14 @@ export class VetraCloudEnvironmentProcessor implements IProcessor {
         if (await this.mayDeploy(documentId, label, 0)) {
           await this.deploy(documentId, label, state);
         }
-      } else if (status === "STOPPED") {
+      } else if (status === "STOPPED" || status === "TERMINATING") {
+        // Terminated: stopped the same way, until the environment is deleted.
         // Housekeeping sleep: re-render so the chart sees global.disabled=true
         // (workload + ingress removed; namespace/PVC/cert kept). No
         // MARK_CHANGES_PUSHED dance — STOPPED is a resting state, not a deploy.
         // (Wake flips the env back to CHANGES_APPROVED, which re-enables via the
         // branch above and runs the normal deploy pipeline.)
-        logger.info(`Triggering gitops sync for "${label}" (sleep → disabled)`);
+        logger.info(`Triggering gitops sync for "${label}" (${status} → disabled)`);
         try {
           await syncEnvironment(
             this.relationalDb,
@@ -248,9 +249,9 @@ export class VetraCloudEnvironmentProcessor implements IProcessor {
             this.isWarm,
             this.isHeld,
           );
-          logger.info(`Gitops sleep sync completed for "${label}"`);
+          logger.info(`Gitops stop sync completed for "${label}"`);
         } catch (error) {
-          logger.error(`Gitops sleep sync failed for "${label}": ${String(error)}`);
+          logger.error(`Gitops stop sync failed for "${label}": ${String(error)}`);
         }
       } else {
         // No gitops re-render on a bare ownership transfer (warm-pool claim).

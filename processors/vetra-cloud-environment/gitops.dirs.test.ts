@@ -138,6 +138,17 @@ describe("gitops directory per env role", () => {
     expect(files(bare)).toContain(`tenants/${getTenantId("bold-bear", DOC2)}/powerhouse-values.yaml`);
   });
 
+  it("terminating stops what is deployed, and deploys nothing that isn't", async () => {
+    const path = `tenants/${TENANT}/powerhouse-values.yaml`;
+    const dying = state({ status: "TERMINATING" });
+    await syncEnvironment(dbStub, dying, DOC);
+    expect(files(bare)).not.toContain(path);
+    await syncEnvironment(dbStub, state(), DOC);
+    expect(runGit(["show", `main:${path}`], bare)).toMatch(/^ {2}disabled: false$/m);
+    await syncEnvironment(dbStub, dying, DOC);
+    expect(runGit(["show", `main:${path}`], bare)).toMatch(/^ {2}disabled: true$/m);
+  });
+
   it("a role change moves the dir: the other root's copy is removed on write", async () => {
     await syncEnvironment(dbStub, state({ app: PRODUCTION }), DOC);
     expect(files(bare)).toContain(`tenants/${TENANT}/powerhouse-values.yaml`);

@@ -2176,6 +2176,13 @@ async function syncEnvironmentEphemeral(
     // Create tenant directory (previews/ for PR previews, tenants/ otherwise)
     const relDir = gitopsTenantDir(state, tenantId);
     const tenantDir = join(cloneDir, relDir);
+    if (
+      state.status === "TERMINATING" &&
+      !GITOPS_ROOTS.some((root) => existsSync(join(cloneDir, `${root}/${tenantId}`)))
+    ) {
+      logger.info(`"${tenantId}" is terminated and not deployed, nothing to stop`);
+      return;
+    }
     mkdirSync(tenantDir, { recursive: true });
 
     // Write values file
