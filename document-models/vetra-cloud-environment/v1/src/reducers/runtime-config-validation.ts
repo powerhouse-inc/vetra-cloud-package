@@ -116,6 +116,25 @@ const CONNECT_SUBSCHEMA = {
         chainId: { type: "number", default: 1 },
       },
     },
+    // The reactor's own permission checks. They have to be the same here and on
+    // the Switchboard (REACTOR_DOCUMENT_DECISIONS, REACTOR_AUTH_*), or the two
+    // judge the same change differently. Each needs the one before it.
+    reactor: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        featureFlags: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            documentDecisions: { type: "boolean", default: false },
+            authEnforcement: { type: "boolean", default: false },
+            authGroups: { type: "boolean", default: false },
+            authConditions: { type: "boolean", default: false },
+          },
+        },
+      },
+    },
     sentry: {
       type: "object",
       additionalProperties: false,
