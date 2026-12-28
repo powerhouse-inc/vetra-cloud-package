@@ -19,6 +19,7 @@ import {
   deployLicenceMode,
   setUpDeployGate,
 } from "./deploy-gate.js";
+import { missingBackupInCluster } from "./backup-guard.js";
 import { childLogger } from "document-model";
 import type { SecretsDB } from "../../subgraphs/vetra-cloud-secrets/db/schema.js";
 import { up as upSecrets } from "../../subgraphs/vetra-cloud-secrets/db/migrations.js";
@@ -123,6 +124,7 @@ export const vetraCloudEnvironmentFactoryBuilder: ProcessorFactoryBuilder =
           .then(Boolean),
       gate,
       deployGateMode(),
+      missingBackupInCluster(),
     );
 
     return [

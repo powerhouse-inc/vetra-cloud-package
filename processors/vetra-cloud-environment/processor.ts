@@ -11,6 +11,7 @@ import type {
   WarmPoolLookup,
 } from "./app-image-project.js";
 import { childLogger } from "document-model";
+import { type MissingBackup, STOP_AGAIN_AFTER_MS } from "./backup-guard.js";
 import { type DeployGate, type DeployGateMode, RECHECK_AFTER_MS } from "./deploy-gate.js";
 import type { SecretsService } from "../../subgraphs/vetra-cloud-secrets/services/secrets-service.js";
 
@@ -33,6 +34,8 @@ export class VetraCloudEnvironmentProcessor implements IProcessor {
   /** Who may have an environment deployed (deploy-gate.ts); null: anyone (tests). */
   private gate: DeployGate | null;
   private gateMode: DeployGateMode;
+  /** Why an environment's database can't go yet (backup-guard.ts); null: not asked. */
+  private missingBackup: MissingBackup | null;
   private rechecks = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(
@@ -45,7 +48,9 @@ export class VetraCloudEnvironmentProcessor implements IProcessor {
     isHeld: HoldLookup | null = null,
     gate: DeployGate | null = null,
     gateMode: DeployGateMode = "enforce",
+    missingBackup: MissingBackup | null = null,
   ) {
+    this.missingBackup = missingBackup;
     this.gate = gate;
     this.gateMode = gateMode;
     this.isWarm = isWarm;
@@ -232,27 +237,7 @@ export class VetraCloudEnvironmentProcessor implements IProcessor {
           await this.deploy(documentId, label, state);
         }
       } else if (status === "STOPPED" || status === "TERMINATING") {
-        // Terminated: stopped the same way, until the environment is deleted.
-        // Housekeeping sleep: re-render so the chart sees global.disabled=true
-        // (workload + ingress removed; namespace/PVC/cert kept). No
-        // MARK_CHANGES_PUSHED dance — STOPPED is a resting state, not a deploy.
-        // (Wake flips the env back to CHANGES_APPROVED, which re-enables via the
-        // branch above and runs the normal deploy pipeline.)
-        logger.info(`Triggering gitops sync for "${label}" (${status} → disabled)`);
-        try {
-          await syncEnvironment(
-            this.relationalDb,
-            state,
-            documentId,
-            this.secretsService,
-            this.resolveAppImageProject,
-            this.isWarm,
-            this.isHeld,
-          );
-          logger.info(`Gitops stop sync completed for "${label}"`);
-        } catch (error) {
-          logger.error(`Gitops stop sync failed for "${label}": ${String(error)}`);
-        }
+        await this.stop(documentId, label, state);
       } else {
         // No gitops re-render on a bare ownership transfer (warm-pool claim).
         // ADMINS — the only owner-gated value that remained after the network
@@ -302,6 +287,56 @@ export class VetraCloudEnvironmentProcessor implements IProcessor {
     timer.unref?.();
     this.rechecks.set(documentId, timer);
     return false;
+  }
+
+  /**
+   * Re-render so the chart sees global.disabled=true: workload, ingress and
+   * database go, the other volumes and the database's backup stay. No
+   * MARK_CHANGES_PUSHED dance: neither STOPPED (housekeeping sleep) nor
+   * TERMINATING is a deploy. Waking flips the env back to CHANGES_APPROVED,
+   * which re-enables it through the normal deploy pipeline.
+   */
+  private async stop(documentId: string, label: string, state: VetraCloudEnvironmentState): Promise<void> {
+    this.forget(documentId);
+    if (this.missingBackup && state.genericSubdomain) {
+      const missing = await this.missingBackup(getTenantId(state.genericSubdomain, documentId)).catch(
+        (err: unknown) => `its backup couldn't be checked: ${String(err)}`,
+      );
+      if (missing) {
+        logger.error(`Not stopping "${label}" (${documentId}) yet, its data would be lost: ${missing}`);
+        const timer = setTimeout(() => void this.stopAgain(documentId), STOP_AGAIN_AFTER_MS);
+        timer.unref?.();
+        this.rechecks.set(documentId, timer);
+        return;
+      }
+    }
+    logger.info(`Triggering gitops sync for "${label}" (${state.status} → disabled)`);
+    try {
+      await syncEnvironment(
+        this.relationalDb,
+        state,
+        documentId,
+        this.secretsService,
+        this.resolveAppImageProject,
+        this.isWarm,
+        this.isHeld,
+      );
+      logger.info(`Gitops stop sync completed for "${label}"`);
+    } catch (error) {
+      logger.error(`Gitops stop sync failed for "${label}": ${String(error)}`);
+    }
+  }
+
+  private async stopAgain(documentId: string): Promise<void> {
+    this.forget(documentId);
+    try {
+      const doc = await this.documentView.get<VetraCloudEnvironmentDocument>(documentId);
+      const state = doc?.state?.global;
+      if (state?.status !== "STOPPED" && state?.status !== "TERMINATING") return;
+      await this.stop(documentId, state.label ?? documentId, state);
+    } catch (err) {
+      logger.error(`Couldn't look at ${documentId} again: ${String(err)}`);
+    }
   }
 
   private forget(documentId: string): void {
