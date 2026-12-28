@@ -20,6 +20,7 @@ import {
   setUpDeployGate,
 } from "./deploy-gate.js";
 import { missingBackupInCluster } from "./backup-guard.js";
+import { nameTakenInCluster } from "./tenant-name.js";
 import { childLogger } from "document-model";
 import type { SecretsDB } from "../../subgraphs/vetra-cloud-secrets/db/schema.js";
 import { up as upSecrets } from "../../subgraphs/vetra-cloud-secrets/db/migrations.js";
@@ -100,6 +101,7 @@ export const vetraCloudEnvironmentFactoryBuilder: ProcessorFactoryBuilder =
       now: Date.now,
       licence: deployLicenceMode(),
     });
+    const known = await db.selectFrom("environments").select("id").limit(1).executeTakeFirst();
     const processor = new VetraCloudEnvironmentProcessor(
       db,
       module.dispatch,
@@ -125,6 +127,9 @@ export const vetraCloudEnvironmentFactoryBuilder: ProcessorFactoryBuilder =
       gate,
       deployGateMode(),
       missingBackupInCluster(),
+      // With an empty table every running environment is about to be read anew,
+      // and all their names are taken: by themselves.
+      known ? nameTakenInCluster() : null,
     );
 
     return [

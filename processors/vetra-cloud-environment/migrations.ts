@@ -223,6 +223,22 @@ export async function up(db: Kysely<any>): Promise<void> {
     .ifNotExists()
     .execute();
 
+  // Environments from before the column count as deployed, drafts don't. Only
+  // when it is added: later the processor alone says so.
+  let added = true;
+  try {
+    await db.schema.alterTable("environments").addColumn("deployedAt", "timestamptz").execute();
+  } catch {
+    added = false; // Column already exists
+  }
+  if (added) {
+    await db
+      .updateTable("environments")
+      .set({ deployedAt: new Date() })
+      .where("status", "!=", "DRAFT")
+      .execute();
+  }
+
   // UDP ports of the voice servers (livekit-ports.ts). Not derived from
   // documents: emptied, running environments would get other ports.
   await db.schema

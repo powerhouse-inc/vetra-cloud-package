@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
-import { Kysely } from "kysely";
+import { Kysely, sql } from "kysely";
 import { PGliteDialect } from "kysely-pglite-dialect";
 import { up } from "../db/migrations.js";
 import type { ObservabilityDB } from "../db/schema.js";
@@ -65,6 +65,7 @@ async function createEnvTable(database: Kysely<any>): Promise<void> {
     .addColumn("prNumber", "integer")
     .addColumn("autoUpdateChannel", "varchar(64)")
     .addColumn("ownerOrgId", "varchar(255)")
+    .addColumn("deployedAt", "timestamptz", (col) => col.defaultTo(sql`now()`))
     .addColumn("orgOperators", "text")
     .addColumn("managedBy", "text")
     .ifNotExists()
@@ -271,6 +272,34 @@ describe("owner checks on org environments", () => {
     await expect(outage(null, { tenantId: "t-org-env" }, ctx(DAVE))).rejects.toThrow("FORBIDDEN");
     await expect(outage(null, { tenantId: "t-personal" }, ctx(OWNER))).resolves.toStrictEqual([]);
     await expect(outage(null, { tenantId: "t-personal" }, ctx(ADMIN))).rejects.toThrow("FORBIDDEN");
+  });
+
+  it("neither export nor restart what Vetra never deployed, not even for its owner", async () => {
+    await envDb.updateTable("environments").set({ deployedAt: null }).where("id", "=", "personal").execute();
+    const createJob = vi.fn(async () => "job");
+    const dumps = createDumpResolvers({
+      repo: new DumpsRepo(db),
+      restores: new RestoresRepo(db),
+      envDb,
+      createJob,
+      deleteJob: vi.fn(async () => undefined),
+      presign: vi.fn(async () => "https://signed"),
+      deleteObject: vi.fn(async () => undefined),
+      image: "img",
+      bucket: "b",
+      s3Endpoint: "https://s3",
+      s3AccessKey: "a",
+      s3SecretKey: "s",
+      access,
+    });
+    const own = { tenantId: "t-personal" };
+    await expect(dumps.Query.environmentDumps(null, own, ctx(OWNER))).rejects.toThrow("ENV_NOT_FOUND");
+    await expect(dumps.Mutation.requestEnvironmentDump(null, own, ctx(OWNER))).rejects.toThrow("ENV_NOT_FOUND");
+    expect(createJob).not.toHaveBeenCalled();
+    const k8s = { listDeploymentNames: vi.fn(async () => ["connect"]), restartDeployment: vi.fn(async () => undefined) };
+    const restart = createRestartResolver({ envDb, k8s, access }).Mutation.restartEnvironmentService;
+    await expect(restart(null, { ...own, service: "CONNECT" }, ctx(OWNER))).rejects.toThrow("ENV_NOT_FOUND");
+    expect(k8s.restartDeployment).not.toHaveBeenCalled();
   });
 });
 

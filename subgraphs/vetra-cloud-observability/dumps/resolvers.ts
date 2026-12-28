@@ -27,6 +27,8 @@ async function loadEnv(
     .selectFrom("environments")
     .select(["id", "tenantId", "owner", "ownerOrgId", "appId", "status"])
     .where("tenantId", "=", tenantId)
+    // Only what Vetra deployed itself: a document can claim any name.
+    .where("deployedAt", "is not", null)
     .executeTakeFirst()) as EnvRow | undefined;
   return row ?? null;
 }

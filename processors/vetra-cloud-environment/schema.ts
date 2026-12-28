@@ -13,6 +13,12 @@ export interface Environments {
   packages: string | null;
   services: string | null;
   status: string | null;
+  /**
+   * When Vetra first deployed it; NULL for one it never did. The status can't
+   * tell: whoever makes the document chooses the state it starts with. What
+   * the cluster has under its name is shown only to the owner of one with it.
+   */
+  deployedAt: Date | null;
   deployingSince: string | null;
   /** EthereumAddress (lowercased) of the user who first signed an action on this document. */
   createdBy: string | null;

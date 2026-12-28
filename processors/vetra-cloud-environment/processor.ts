@@ -12,6 +12,7 @@ import type {
 } from "./app-image-project.js";
 import { childLogger } from "document-model";
 import { type MissingBackup, STOP_AGAIN_AFTER_MS } from "./backup-guard.js";
+import { isDocumentId, type NameTaken } from "./tenant-name.js";
 import { type DeployGate, type DeployGateMode, RECHECK_AFTER_MS } from "./deploy-gate.js";
 import type { SecretsService } from "../../subgraphs/vetra-cloud-secrets/services/secrets-service.js";
 
@@ -36,6 +37,8 @@ export class VetraCloudEnvironmentProcessor implements IProcessor {
   private gateMode: DeployGateMode;
   /** Why an environment's database can't go yet (backup-guard.ts); null: not asked. */
   private missingBackup: MissingBackup | null;
+  /** Whether something runs under a name already (tenant-name.ts); null: not asked. */
+  private nameTaken: NameTaken | null;
   private rechecks = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(
@@ -49,7 +52,9 @@ export class VetraCloudEnvironmentProcessor implements IProcessor {
     gate: DeployGate | null = null,
     gateMode: DeployGateMode = "enforce",
     missingBackup: MissingBackup | null = null,
+    nameTaken: NameTaken | null = null,
   ) {
+    this.nameTaken = nameTaken;
     this.missingBackup = missingBackup;
     this.gate = gate;
     this.gateMode = gateMode;
@@ -189,6 +194,11 @@ export class VetraCloudEnvironmentProcessor implements IProcessor {
           );
           continue;
         }
+        const taken = await this.isNameTaken(documentId, tenantId);
+        if (taken) {
+          logger.error(`Refusing environment ${documentId}: ${taken}. Not projected, no gitops sync.`);
+          continue;
+        }
       }
 
       // owner mirrors state.owner, refreshed on every upsert (it can change via
@@ -247,6 +257,18 @@ export class VetraCloudEnvironmentProcessor implements IProcessor {
         // renders via the CHANGES_APPROVED path above.
         logger.info(`Skipping gitops sync for "${label}" (status: ${status})`);
       }
+    }
+  }
+
+  /** Why a new environment can't have this name, or null. */
+  private async isNameTaken(documentId: string, tenantId: string): Promise<string | null> {
+    if (!isDocumentId(documentId)) return "no document gets such an id";
+    if (!this.nameTaken) return null;
+    try {
+      return (await this.nameTaken(tenantId)) ? `something runs as "${tenantId}" already` : null;
+    } catch (err) {
+      // Unknown isn't free. Its next operation asks again.
+      return `couldn't check whether "${tenantId}" is free: ${String(err)}`;
     }
   }
 
@@ -369,6 +391,12 @@ export class VetraCloudEnvironmentProcessor implements IProcessor {
         this.isHeld,
       );
       logger.info(`Gitops sync completed for "${label}"`);
+      await this.relationalDb
+        .updateTable("environments")
+        .set({ deployedAt: new Date() })
+        .where("id", "=", documentId)
+        .where("deployedAt", "is", null)
+        .execute();
 
       // Re-check status before dispatching to avoid duplicate transitions
       // when multiple processor instances process the same document

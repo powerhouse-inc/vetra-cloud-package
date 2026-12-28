@@ -90,6 +90,7 @@ export function createRestartResolver(deps?: RestartResolverDeps) {
           .selectFrom("environments")
           .select(["tenantId", "owner", "ownerOrgId", "appId"])
           .where("tenantId", "=", tenantId)
+          .where("deployedAt", "is not", null)
           .executeTakeFirst()) as EnvAccessRow | undefined;
         if (!envRow) throw new Error("ENV_NOT_FOUND");
         const access = deps.access ?? OWNER_ONLY_ACCESS;
