@@ -349,7 +349,7 @@ describe("resolvers", () => {
       const result = await getQuery().cpuUsage(undefined, {
         tenantId: "tenant-1",
         range: "FIVE_MIN",
-      });
+      }, ownerCtx);
 
       expect(result).toHaveLength(1);
       expect(result[0].label).toBe("connect-pod-abc");
@@ -397,7 +397,7 @@ describe("resolvers", () => {
         service: null,
         since: "FIVE_MIN",
         limit: 50,
-      });
+      }, ownerCtx);
 
       expect(result).toHaveLength(2);
       expect(result[0].line).toBe("log line one");
