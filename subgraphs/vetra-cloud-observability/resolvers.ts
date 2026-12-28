@@ -256,27 +256,47 @@ export function createResolvers(
       cpuUsage: async (
         _parent: unknown,
         { tenantId, range }: { tenantId: string; range?: string | null },
-      ) => prometheus.cpuUsage(tenantId, range ?? "FIVE_MIN"),
+        ctx?: AuthAwareContext,
+      ) => {
+        await assertCanView(ctx, tenantId);
+        return prometheus.cpuUsage(tenantId, range ?? "FIVE_MIN");
+      },
 
       memoryUsage: async (
         _parent: unknown,
         { tenantId, range }: { tenantId: string; range?: string | null },
-      ) => prometheus.memoryUsage(tenantId, range ?? "FIVE_MIN"),
+        ctx?: AuthAwareContext,
+      ) => {
+        await assertCanView(ctx, tenantId);
+        return prometheus.memoryUsage(tenantId, range ?? "FIVE_MIN");
+      },
 
       podRestartRate: async (
         _parent: unknown,
         { tenantId, range }: { tenantId: string; range?: string | null },
-      ) => prometheus.podRestartRate(tenantId, range ?? "FIVE_MIN"),
+        ctx?: AuthAwareContext,
+      ) => {
+        await assertCanView(ctx, tenantId);
+        return prometheus.podRestartRate(tenantId, range ?? "FIVE_MIN");
+      },
 
       httpRequestRate: async (
         _parent: unknown,
         { tenantId, range }: { tenantId: string; range?: string | null },
-      ) => prometheus.httpRequestRate(tenantId, range ?? "FIVE_MIN"),
+        ctx?: AuthAwareContext,
+      ) => {
+        await assertCanView(ctx, tenantId);
+        return prometheus.httpRequestRate(tenantId, range ?? "FIVE_MIN");
+      },
 
       httpLatency: async (
         _parent: unknown,
         { tenantId, range }: { tenantId: string; range?: string | null },
-      ) => prometheus.httpLatency(tenantId, range ?? "FIVE_MIN"),
+        ctx?: AuthAwareContext,
+      ) => {
+        await assertCanView(ctx, tenantId);
+        return prometheus.httpLatency(tenantId, range ?? "FIVE_MIN");
+      },
 
       // Loki proxies
       logs: async (
@@ -294,7 +314,9 @@ export function createResolvers(
           since?: string | null;
           limit?: number | null;
         },
+        ctx?: AuthAwareContext,
       ) => {
+        await assertCanView(ctx, tenantId);
         if (service && agent) {
           throw new Error(
             "logs: pass either `service` or `agent`, not both — they target different streams",
@@ -337,7 +359,11 @@ export function createResolvers(
           since?: string | null;
           limit?: number | null;
         },
-      ) => loki.errorLogs(tenantId, since ?? "FIVE_MIN", limit ?? 100),
+        ctx?: AuthAwareContext,
+      ) => {
+        await assertCanView(ctx, tenantId);
+        return loki.errorLogs(tenantId, since ?? "FIVE_MIN", limit ?? 100);
+      },
 
       myEnvironments: async (
         _parent: unknown,

@@ -66,6 +66,13 @@ describe("resolvers", () => {
       environmentStatus: () => getQuery().environmentStatus,
       environmentPods: () => getQuery().environmentPods,
       environmentEvents: () => getQuery().environmentEvents,
+      cpuUsage: () => getQuery().cpuUsage,
+      memoryUsage: () => getQuery().memoryUsage,
+      podRestartRate: () => getQuery().podRestartRate,
+      httpRequestRate: () => getQuery().httpRequestRate,
+      httpLatency: () => getQuery().httpLatency,
+      logs: () => getQuery().logs,
+      errorLogs: () => getQuery().errorLogs,
     };
     const names = Object.keys(stubs) as (keyof typeof stubs)[];
 
