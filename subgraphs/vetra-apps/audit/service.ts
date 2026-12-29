@@ -99,7 +99,8 @@ export async function appAuditFor(
   limit?: number | null,
   before?: string | null,
 ): Promise<AuditPageJson> {
-  const app = await loadAppForOwner(deps, caller, appId, { need: "view" });
+  // Who deleted an App is asked after it is gone: admins still read its log.
+  const app = await loadAppForOwner(deps, caller, appId, { need: "view", includeDeleted: true });
   const n = Math.min(Math.max(limit ?? AUDIT_PAGE_DEFAULT, 1), AUDIT_PAGE_MAX);
   const rows = await listAudit(deps.db, app.id, {
     limit: n + 1,

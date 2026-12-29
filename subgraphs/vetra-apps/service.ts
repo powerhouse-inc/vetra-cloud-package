@@ -97,6 +97,7 @@ import {
   syncApps,
 } from "./org-ownership.js";
 import type { Caller, VetraClaim } from "./auth.js";
+import { auditCaller } from "./audit/service.js";
 import { allows, type AppNeed } from "./roles/access.js";
 import {
   appsError,
@@ -3101,10 +3102,14 @@ export async function deleteApp(
   const app = await loadAppForOwner(deps, caller, appId);
   await assertNoCustomerInstances(deps, app.id);
   await deletePreviewsOfApp(deps, app, "app deleted", { strict: true });
+  let environmentDeleted = false;
   if (deleteEnvironments && app.production_environment_id !== null) {
     const prodId = app.production_environment_id;
     const prod = await deps.envs.getState(prodId);
-    if (prod?.app?.appId === app.id) await deps.envs.delete(prodId);
+    if (prod?.app?.appId === app.id) {
+      await deps.envs.delete(prodId);
+      environmentDeleted = true;
+    }
   }
   if (app.harbor_robot_id !== null) {
     if (!deps.harbor) throw notConfigured("Harbor (HARBOR_APPS_ADMIN_*)");
@@ -3128,14 +3133,23 @@ export async function deleteApp(
     .where("status", "in", ACTIVE_DEPLOYMENT_STATUSES)
     .execute();
   await deleteAppSettings(deps.db, app.id);
-  await deps.db
-    .updateTable("apps")
-    .set({ status: "DELETED", harbor_robot_secret_enc: "", updated_at: nowIso })
-    .where("id", "=", app.id)
-    .execute();
+  await deps.db.transaction().execute(async (trx) => {
+    await trx
+      .updateTable("apps")
+      .set({ status: "DELETED", harbor_robot_secret_enc: "", updated_at: nowIso })
+      .where("id", "=", app.id)
+      .execute();
+    await auditCaller(trx, caller, {
+      appId: app.id,
+      at: nowIso,
+      action: "app.deleted",
+      subject: app.slug,
+      detail: { environmentId: app.production_environment_id, environmentDeleted },
+    });
+  });
   await mirrorAppById(deps, app.id);
   deps.logger.info(
-    `[vetra-apps] deleted App ${app.slug} (${app.id}); slug stays reserved`,
+    `[vetra-apps] ${caller.address} deleted App ${app.slug} (${app.id}); slug stays reserved`,
   );
   return true;
 }

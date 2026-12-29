@@ -12,6 +12,7 @@ import type {
 } from "./app-image-project.js";
 import { childLogger } from "document-model";
 import { type MissingBackup, STOP_AGAIN_AFTER_MS } from "./backup-guard.js";
+import { hasDerivedDocumentId } from "document-model";
 import { isDocumentId, type NameTaken } from "./tenant-name.js";
 import { type DeployGate, type DeployGateMode, RECHECK_AFTER_MS } from "./deploy-gate.js";
 import type { SecretsService } from "../../subgraphs/vetra-cloud-secrets/services/secrets-service.js";
@@ -260,11 +261,29 @@ export class VetraCloudEnvironmentProcessor implements IProcessor {
     }
   }
 
+  /**
+   * Whether the document has the id that follows from its header. An
+   * environment Vetra deployed keeps running whatever its id: until autumn 2026
+   * they were random ones.
+   */
+  private async hasItsOwnId(documentId: string): Promise<boolean> {
+    const deployed = await this.relationalDb
+      .selectFrom("environments")
+      .select("id")
+      .where("id", "=", documentId)
+      .where("deployedAt", "is not", null)
+      .executeTakeFirst();
+    if (deployed) return true;
+    const { header } = await this.documentView.get<VetraCloudEnvironmentDocument>(documentId);
+    return header.id === documentId && hasDerivedDocumentId(header);
+  }
+
   /** Why a new environment can't have this name, or null. */
   private async isNameTaken(documentId: string, tenantId: string): Promise<string | null> {
     if (!isDocumentId(documentId)) return "no document gets such an id";
     if (!this.nameTaken) return null;
     try {
+      if (!(await this.hasItsOwnId(documentId))) return "its maker chose its id";
       return (await this.nameTaken(tenantId)) ? `something runs as "${tenantId}" already` : null;
     } catch (err) {
       // Unknown isn't free. Its next operation asks again.

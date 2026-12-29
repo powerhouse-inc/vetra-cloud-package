@@ -3,7 +3,8 @@
  * characters of its document's id, and whoever makes the document chooses both.
  * On 2026-12-08 somebody made documents whose names were those of system
  * namespaces and of what was left of deleted environments, and counted as their
- * owner. So a name is only given to a new environment while nothing has it.
+ * owner. So a new environment needs the id that follows from its header, and a
+ * name that nothing has.
  */
 
 /** The ids documents get; anything else was made by hand. */
