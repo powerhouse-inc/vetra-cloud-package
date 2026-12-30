@@ -123,6 +123,8 @@ export async function isKnownEnvironmentHost(
         "fusion",
       ])
       .where("subdomain", "in", candidateSubdomains(host))
+      // Until Vetra deployed it, a document only says that it has the host.
+      .where("deployedAt", "is not", null)
       .where((eb) =>
         eb.or([
           eb("status", "is", null),

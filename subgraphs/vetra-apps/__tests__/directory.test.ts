@@ -224,7 +224,7 @@ describe("app directory", () => {
       await sql`CREATE SCHEMA "vetra-cloud-environments"`.execute(root);
       await sql`CREATE TABLE "vetra-cloud-environments".environments (
         id text PRIMARY KEY, name text, subdomain text, owner text, "ownerOrgId" text,
-        "appId" text, "appRole" text, packages text, fusion text, status text)`.execute(root);
+        "appId" text, "appRole" text, packages text, fusion text, status text, "deployedAt" timestamptz)`.execute(root);
       const db = root.withSchema("vetra-cloud-environments");
       await db
         .insertInto("environments")
@@ -234,7 +234,11 @@ describe("app directory", () => {
           { id: "unrelated", packages: JSON.stringify([{ name: "@acme/sektar-extra" }]) },
           { id: "host", packages: "[]", fusion: JSON.stringify({ image: "cr.vetra.io/app-sektar/app", env: [] }) },
           { id: "other-image", packages: "[]", fusion: JSON.stringify({ image: "cr.vetra.io/achra/app", env: [] }) },
-        ])
+        ].map((r) => ({ ...r, deployedAt: new Date() })))
+        .execute();
+      await db
+        .insertInto("environments")
+        .values({ id: "only-says-so", appId: APP, packages: "[]" })
         .execute();
       const found = await candidatesIn(db)(APP, { packages: [PKG], imagePrefix: "cr.vetra.io/app-sektar/" });
       expect(found.map((r) => r.id).sort()).toStrictEqual(["host", "installs", "linked"]);

@@ -234,6 +234,7 @@ export function candidatesIn(db: Kysely<EnvironmentsDB>): DirectoryDeps["candida
     const rows = await db
       .selectFrom("environments")
       .select(["id", "name", "subdomain", "owner", "ownerOrgId", "appId", "appRole", "packages", "fusion", "status"])
+      .where("deployedAt", "is not", null)
       .where((eb) =>
         eb.or([
           eb("appId", "=", appId),

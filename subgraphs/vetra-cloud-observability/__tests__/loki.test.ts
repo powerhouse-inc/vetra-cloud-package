@@ -31,6 +31,11 @@ describe("LokiClient", () => {
     vi.unstubAllGlobals();
   });
 
+  it.each(['a"} #', "a b", "A-b", "", 'a", b=~".*'])("asks nothing about a tenant called %j", async (name) => {
+    await expect(client.logs(name, "SWITCHBOARD")).rejects.toThrow("not a tenant's name");
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
   describe("logs", () => {
     it("calls Loki query_range endpoint with correct namespace LogQL", async () => {
       mockFetch.mockResolvedValueOnce({

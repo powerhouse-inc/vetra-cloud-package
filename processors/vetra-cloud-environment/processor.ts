@@ -15,10 +15,14 @@ import { childLogger } from "document-model";
 import { type MissingBackup, STOP_AGAIN_AFTER_MS } from "./backup-guard.js";
 import { hasDerivedDocumentId } from "document-model";
 import { isDocumentId, type NameTaken } from "./tenant-name.js";
+import { environmentHosts, environmentProblems, type HostState, sharedHost } from "./environment-values.js";
 import { type DeployGate, type DeployGateMode, RECHECK_AFTER_MS } from "./deploy-gate.js";
 import type { SecretsService } from "../../subgraphs/vetra-cloud-secrets/services/secrets-service.js";
 
 const logger = childLogger(["vetra-cloud-environment-processor"]);
+
+/** What has these states serves nothing any more; its hosts are free. */
+const GONE = new Set(["ARCHIVED", "DESTROYED", "TERMINATING"]);
 
 
 export class VetraCloudEnvironmentProcessor implements IProcessor {
@@ -171,6 +175,12 @@ export class VetraCloudEnvironmentProcessor implements IProcessor {
         `packages=[${(packages?.map((p) => `${p.name}@${p.version}`).join(", ")) ?? ""}]`,
       );
 
+      const refused = await this.refusal(documentId, state);
+      if (refused) {
+        logger.error(`Refusing environment ${documentId}: ${refused}. Not projected, no gitops sync.`);
+        continue;
+      }
+
       // Fail closed on a tenantId collision: another (older) environment
       // document is already deployed as this tenant (same subdomain + same 8-character id
       // prefix; document ids can be chosen client-side). Projecting this one
@@ -277,6 +287,37 @@ export class VetraCloudEnvironmentProcessor implements IProcessor {
     if (deployed) return true;
     const { header } = await this.documentView.get<VetraCloudEnvironmentDocument>(documentId);
     return header.id === documentId && hasDerivedDocumentId(header);
+  }
+
+  /**
+   * Why a document isn't taken over as it is, or null: a value in a form that
+   * nothing here is made for, or a host name that another environment has.
+   * Its row and what runs stay as they were.
+   */
+  private async refusal(documentId: string, state: VetraCloudEnvironmentState): Promise<string | null> {
+    const problems = environmentProblems(state);
+    if (problems.length > 0) return `it has values it can't have (${problems.slice(0, 10).join(", ")})`;
+    const rows = await this.relationalDb
+      .selectFrom("environments")
+      .select(["id", "subdomain", "customDomain", "customDomainEnabled", "services", "status", "deployedAt"])
+      .where((eb) => eb.or([eb("deployedAt", "is not", null), eb("id", "=", documentId)]))
+      .execute();
+    const known = rows
+      .filter((r) => !GONE.has(r.status ?? ""))
+      .map((r) => ({
+        id: r.id,
+        deployed: !!r.deployedAt,
+        state: {
+          genericSubdomain: r.subdomain,
+          customDomain: { enabled: !!r.customDomainEnabled, domain: r.customDomain, dnsRecords: [] },
+          services: (typeof r.services === "string" ? JSON.parse(r.services) : (r.services ?? [])) as HostState["services"],
+        },
+      }));
+    const host = sharedHost(state, known.filter((k) => k.id !== documentId));
+    if (!host) return null;
+    // Two that shared one before both go on; only taking one anew is refused.
+    const own = known.find((k) => k.id === documentId);
+    return own?.deployed && environmentHosts(own.state).includes(host) ? null : `another environment serves ${host}`;
   }
 
   /** Why a new environment can't have this name, or null. */
@@ -392,6 +433,18 @@ export class VetraCloudEnvironmentProcessor implements IProcessor {
       const state = doc?.state?.global;
       if (state?.status !== "CHANGES_APPROVED") return;
       const label = state.label ?? documentId;
+      // It may have changed since; only what was taken over then is deployed.
+      const row = await this.relationalDb
+        .selectFrom("environments")
+        .select("tenantId")
+        .where("id", "=", documentId)
+        .executeTakeFirst();
+      const tenantId = state.genericSubdomain ? getTenantId(state.genericSubdomain, documentId) : null;
+      const refused = !row || row.tenantId !== tenantId ? "it wasn't taken over" : await this.refusal(documentId, state);
+      if (refused) {
+        logger.error(`Refusing to deploy ${documentId}: ${refused}.`);
+        return;
+      }
       if (await this.mayDeploy(documentId, label, attempt)) await this.deploy(documentId, label, state);
     } catch (err) {
       logger.error(`Couldn't look at ${documentId} again: ${String(err)}`);

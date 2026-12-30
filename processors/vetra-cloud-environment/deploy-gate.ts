@@ -6,8 +6,8 @@
  * names inside our cluster. On 2026-12-08 somebody without a licence did just
  * that. So nothing is deployed until one of these is known:
  *
- *  - Vetra made it: a pool, a licence or an App of a licensed owner names it
- *    in tables only our own code writes;
+ *  - Vetra made it: the Studio pool, a licence for the Studio, or an App whose
+ *    owner has a Studio licence names it in tables only our own code writes;
  *  - somebody with a valid Vetra Studio licence, or an admin, signed an
  *    operation on it.
  *
@@ -20,6 +20,7 @@ import { createHash } from "node:crypto";
 import { createSignatureVerifier, fetchDelegationCredential } from "@renown/sdk/node";
 import { childLogger } from "document-model";
 import { holdsStudioLicence } from "../../subgraphs/vetra-licensing/studio-holder.js";
+import { STUDIO_APP_ID } from "../../subgraphs/vetra-licensing/studio-app.js";
 
 const logger = childLogger(["vetra-cloud-environment-deploy-gate"]);
 
@@ -172,9 +173,20 @@ export function createDeployGate(deps: DeployGateDeps): DeployGate {
       licensingDb
         .selectFrom("app_license_grants")
         .select("license_id")
+        // An App's owner gives away licences for that App, to themselves too.
+        .where("app_id", "=", STUDIO_APP_ID)
         .where((eb: any) => eb(eb.fn("lower", ["user_address"]), "=", address))
         .executeTakeFirst(),
     ));
+
+  /** Whether the owner of an App may have environments made for it. */
+  const mayPublish = async (address: string | null | undefined): Promise<boolean> => {
+    const owner = address?.toLowerCase();
+    if (!owner) return false;
+    if (deps.admins().includes(owner)) return true;
+    if (await first(holdsStudioLicence(licensingDb, owner, new Date(deps.now()).toISOString()))) return true;
+    return deps.licence !== "enforce" && (await licensed(owner));
+  };
 
   /** Whether this signer may have something new deployed. */
   const mayDeploy = async (documentId: string, address: string): Promise<boolean> => {
@@ -237,14 +249,20 @@ export function createDeployGate(deps: DeployGateDeps): DeployGate {
       const row = await first(
         licensingDb
           .selectFrom(table)
-          .select("environment_id")
+          .select("app_id")
           .where("environment_id", "=", documentId)
           .executeTakeFirst(),
       );
-      if (row) return table;
+      if (!row) continue;
+      const { app_id: appId } = row as { app_id: string };
+      // The Studio is Vetra's own App; any other one is as good as its owner.
+      if (appId === STUDIO_APP_ID) return table;
+      const app = (await first(
+        appsDb.selectFrom("apps").select("owner_address").where("id", "=", appId).executeTakeFirst(),
+      )) as { owner_address: string | null } | undefined;
+      return (await mayPublish(app?.owner_address)) ? table : null;
     }
-    const owner = (await appOwner(documentId))?.toLowerCase();
-    return owner && (await licensed(owner)) ? "app of a licensed owner" : null;
+    return (await mayPublish(await appOwner(documentId))) ? "app of a licensed owner" : null;
   };
 
   return {

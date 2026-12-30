@@ -219,8 +219,8 @@ describe("generateValuesYaml — FUSION", () => {
     expect(app).not.toContain("envFrom");
   });
 
-  it("skips env entries whose name is not a plain identifier", async () => {
-    const yaml = await render(
+  it("refuses env entries whose name is not a plain identifier", async () => {
+    await expect(render(
       envState({
         fusion: {
           image: FUSION_IMAGE,
@@ -229,8 +229,7 @@ describe("generateValuesYaml — FUSION", () => {
           autoUpdateTagPattern: null,
         },
       }),
-    );
-    expect(yaml).not.toContain('X: "1"');
+    )).rejects.toThrow("fusion.env[0].name");
   });
 
   it("does not render images from Harbor projects outside FUSION_IMAGE_PROJECTS", async () => {

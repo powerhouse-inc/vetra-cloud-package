@@ -116,7 +116,12 @@ describe("vetraEnvironmentHostKnown", () => {
   beforeAll(async () => {
     envDb = new Kysely<any>({ dialect: new PGliteDialect(new PGlite()) });
     await upEnvironments(envDb);
-    await envDb.insertInto("environments").values(ROWS).execute();
+    const deployedAt = new Date();
+    await envDb.insertInto("environments").values(ROWS.map((r) => ({ ...r, deployedAt }))).execute();
+    await envDb
+      .insertInto("environments")
+      .values({ id: "only-says-so", subdomain: "never-ran-ab12", status: "READY", services: both })
+      .execute();
   });
 
   afterAll(async () => {
@@ -124,6 +129,10 @@ describe("vetraEnvironmentHostKnown", () => {
   });
 
   const known = (host: unknown) => isKnownEnvironmentHost(envDb, host);
+
+  it("doesn't know the host of what was never deployed", async () => {
+    expect(await known("never-ran-ab12-switchboard.vetra.io")).toBe(false);
+  });
 
   it.each([
     "tall-duck-ab12-switchboard.vetra.io",

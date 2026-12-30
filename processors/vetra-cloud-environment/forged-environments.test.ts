@@ -25,7 +25,7 @@ afterEach(async () => {
 });
 
 const state = (subdomain: string, status = "DRAFT", label = "pl") => ({
-  owner: "0xstranger",
+  owner: "0x1111111111111111111111111111111111111111",
   label,
   genericSubdomain: subdomain,
   status,
