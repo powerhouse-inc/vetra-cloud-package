@@ -1,3 +1,4 @@
+import { tenantInQuery } from "../../processors/vetra-cloud-environment/environment-values.js";
 import { METRIC_RANGE_VALUES } from "./prometheus.js";
 
 export interface LogEntry {
@@ -89,9 +90,9 @@ export class LokiClient {
      */
     podNames?: readonly string[] | null,
   ): Promise<LogEntry[]> {
-    let query = `{namespace="${tenantId}"}`;
+    let query = `{namespace="${tenantInQuery(tenantId)}"}`;
     if (service) {
-      query = `{namespace="${tenantId}", container="${service.toLowerCase()}"}`;
+      query = `{namespace="${tenantInQuery(tenantId)}", container="${service.toLowerCase()}"}`;
     } else if (podNames && podNames.length > 0) {
       // Loki regex requires escaping any regex metachars present in pod
       // names (k8s names are alphanumeric + `-`, so `-` is the only one
@@ -104,7 +105,7 @@ export class LokiClient {
       // selector (Loki silently matches nothing). Filter it after the
       // selector with a label-filter expression. `container` (used by the
       // service path above) IS a real stream label, so that path is fine.
-      query = `{namespace="${tenantId}"} | pod=~"${alternation}"`;
+      query = `{namespace="${tenantInQuery(tenantId)}"} | pod=~"${alternation}"`;
     }
     return this.queryRange(query, since, limit);
   }
@@ -114,7 +115,7 @@ export class LokiClient {
     since = "ONE_HOUR",
     limit = 100,
   ): Promise<LogEntry[]> {
-    const query = `{namespace="${tenantId}"} |= "error" | json | level="error"`;
+    const query = `{namespace="${tenantInQuery(tenantId)}"} |= "error" | json | level="error"`;
     return this.queryRange(query, since, limit);
   }
 }

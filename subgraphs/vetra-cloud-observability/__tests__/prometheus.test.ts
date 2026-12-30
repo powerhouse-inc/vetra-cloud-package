@@ -29,6 +29,11 @@ describe("PrometheusClient", () => {
     vi.unstubAllGlobals();
   });
 
+  it.each(['a"} #', "a b", "A-b", "", 'a", b=~".*'])("asks nothing about a tenant called %j", async (name) => {
+    await expect(client.cpuUsage(name)).rejects.toThrow("not a tenant's name");
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
   describe("METRIC_RANGE_VALUES", () => {
     it("exports correct PromQL duration strings", () => {
       expect(METRIC_RANGE_VALUES.ONE_MIN).toBe("1m");

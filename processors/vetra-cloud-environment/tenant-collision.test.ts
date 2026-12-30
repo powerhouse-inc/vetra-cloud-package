@@ -56,32 +56,32 @@ describe("processor: a tenantId already deployed by another environment is refus
   it("does not project the colliding environment, and logs it", async () => {
     expect(getTenantId("shop", VICTIM)).toBe(getTenantId("shop", ATTACKER));
     const p = processor();
-    await p.onOperations([envOp(VICTIM, state("0xvictim", "Victim"))]);
+    await p.onOperations([envOp(VICTIM, state("0x5555555555555555555555555555555555555555", "Victim"))]);
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      await p.onOperations([envOp(ATTACKER, state("0xattacker", "Attacker"))]);
+      await p.onOperations([envOp(ATTACKER, state("0x2222222222222222222222222222222222222222", "Attacker"))]);
     } finally {
       error.mockRestore();
     }
     const rows = await db.selectFrom("environments").select(["id", "owner", "tenantId"]).execute();
-    expect(rows).toStrictEqual([{ id: VICTIM, owner: "0xvictim", tenantId: "shop-abcdef12" }]);
+    expect(rows).toStrictEqual([{ id: VICTIM, owner: "0x5555555555555555555555555555555555555555", tenantId: "shop-abcdef12" }]);
   });
 
   it("keeps updating the environment that owns the tenantId", async () => {
     const p = processor();
-    await p.onOperations([envOp(VICTIM, state("0xvictim", "Victim"))]);
-    await p.onOperations([envOp(VICTIM, state("0xvictim", "Renamed"))]);
+    await p.onOperations([envOp(VICTIM, state("0x5555555555555555555555555555555555555555", "Victim"))]);
+    await p.onOperations([envOp(VICTIM, state("0x5555555555555555555555555555555555555555", "Renamed"))]);
     const row = await db.selectFrom("environments").select(["name"]).executeTakeFirstOrThrow();
     expect(row.name).toBe("Renamed");
   });
 
   it("does not move an existing environment onto another's tenantId", async () => {
     const p = processor();
-    await p.onOperations([envOp(VICTIM, state("0xvictim", "Victim"))]);
-    await p.onOperations([envOp(ATTACKER, { ...state("0xattacker", "A"), genericSubdomain: "other" })]);
+    await p.onOperations([envOp(VICTIM, state("0x5555555555555555555555555555555555555555", "Victim"))]);
+    await p.onOperations([envOp(ATTACKER, { ...state("0x2222222222222222222222222222222222222222", "A"), genericSubdomain: "other" })]);
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      await p.onOperations([envOp(ATTACKER, state("0xattacker", "A"))]);
+      await p.onOperations([envOp(ATTACKER, state("0x2222222222222222222222222222222222222222", "A"))]);
     } finally {
       error.mockRestore();
     }
@@ -97,12 +97,12 @@ describe("processor: a tenantId already deployed by another environment is refus
 describe("processor: tenantId collisions only refuse a newcomer", () => {
   it("legacy rows already sharing a tenantId both keep updating (no freeze)", async () => {
     await db.insertInto("environments").values([
-      { id: "abcdef12-0000-a", tenantId: "shop-abcdef12", subdomain: "shop", owner: "0xa" },
-      { id: "abcdef12-0000-b", tenantId: "shop-abcdef12", subdomain: "shop", owner: "0xb" },
+      { id: "abcdef12-0000-a", tenantId: "shop-abcdef12", subdomain: "shop", owner: "0x1111111111111111111111111111111111111111" },
+      { id: "abcdef12-0000-b", tenantId: "shop-abcdef12", subdomain: "shop", owner: "0x3333333333333333333333333333333333333333" },
     ] as never).execute();
     const p = processor();
-    await p.onOperations([envOp("abcdef12-0000-a", state("0xa", "A2"))]);
-    await p.onOperations([envOp("abcdef12-0000-b", state("0xb", "B2"))]);
+    await p.onOperations([envOp("abcdef12-0000-a", state("0x1111111111111111111111111111111111111111", "A2"))]);
+    await p.onOperations([envOp("abcdef12-0000-b", state("0x3333333333333333333333333333333333333333", "B2"))]);
     const rows = await db.selectFrom("environments").select(["id", "name"]).orderBy("id").execute();
     expect(rows).toStrictEqual([
       { id: "abcdef12-0000-a", name: "A2" },
@@ -124,7 +124,7 @@ describe("processor: a drive DELETE_NODE never destroys tenant configuration", (
   });
 
   const victim = () =>
-    db.insertInto("environments").values({ id: "victim", tenantId: "t-victim", owner: "0xv", subdomain: "shop" } as never).execute();
+    db.insertInto("environments").values({ id: "victim", tenantId: "t-victim", owner: "0x4444444444444444444444444444444444444444", subdomain: "shop" } as never).execute();
   const ids = () => db.selectFrom("environments").select("id").execute();
   /** The reactor's own record of its documents, as in its database. */
   const inReactor = async (documentId: string, isDeleted: boolean) => {
@@ -159,7 +159,7 @@ describe("processor: a drive DELETE_NODE never destroys tenant configuration", (
   });
 
   it("a failed DELETE_NODE (operation error) changes nothing", async () => {
-    await db.insertInto("environments").values({ id: "victim", tenantId: "t-victim", owner: "0xv" } as never).execute();
+    await db.insertInto("environments").values({ id: "victim", tenantId: "t-victim", owner: "0x4444444444444444444444444444444444444444" } as never).execute();
     await processor().onOperations([deleteNode("victim", "node not found")]);
     expect(await db.selectFrom("environments").select("id").execute()).toStrictEqual([{ id: "victim" }]);
     expect(purgeTenant).not.toHaveBeenCalled();

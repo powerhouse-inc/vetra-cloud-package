@@ -1,3 +1,4 @@
+import { environmentProblems } from "./environment-values.js";
 import { execFile, execFileSync } from "node:child_process";
 import { writeFileSync, mkdirSync, rmSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -1505,6 +1506,11 @@ export async function generateValuesYaml(
   /** Where the database is backed up (backup-folders.ts); null: the usual folder. */
   backupFolderName: string | null = null,
 ): Promise<string> {
+  // Asked again here: whatever renders an environment comes through this.
+  const problems = environmentProblems(state);
+  if (problems.length > 0) {
+    throw new Error(`${documentId} has values it can't have: ${problems.slice(0, 10).join(", ")}`);
+  }
   const subdomain = state.genericSubdomain!;
   const tenantId = getTenantId(subdomain, documentId);
   const name = toKebabCase(state.label ?? "unnamed");

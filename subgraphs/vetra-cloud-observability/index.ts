@@ -217,6 +217,7 @@ export class VetraCloudObservabilitySubgraph extends BaseSubgraph {
                 .select(["id", "name", "tenantId", "status", "services", "fusion", "appId", "managedBy"])
                 .where("fusion", "is not", null)
                 .where("appId", "is", null)
+                .where("deployedAt", "is not", null)
                 .execute()) as FusionEnvRow[],
             listArtifacts,
             bump: (env, tag) =>

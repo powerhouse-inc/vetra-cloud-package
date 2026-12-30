@@ -46,8 +46,8 @@ beforeEach(async () => {
       .execute();
   await table(licensingDb, "app_license_grants", "license_id", "app_id", "user_address");
   await table(licensingDb, "license_lifecycle", "license_id", "status", "end_at");
-  await table(licensingDb, "license_environments", "environment_id");
-  await table(licensingDb, "app_warm_pool", "environment_id");
+  await table(licensingDb, "license_environments", "environment_id", "app_id");
+  await table(licensingDb, "app_warm_pool", "environment_id", "app_id");
   await table(appsDb, "apps", "id", "owner_address", "production_environment_id");
   await table(appsDb, "app_previews", "environment_id", "app_id");
   await licensingDb
@@ -110,9 +110,9 @@ describe("a reason to deploy", () => {
     }
   });
 
-  it("is still any licence while the stricter rule only reports", async () => {
+  it("is still a lapsed Studio licence while the stricter rule only reports", async () => {
     deps.licence = "report";
-    for (const address of [LAPSED, CUSTOMER]) {
+    for (const address of [LAPSED]) {
       expect(await after(await signed(address, address), address)).toBe(`signed by ${address}`);
     }
     expect(await after(await signed("env", STRANGER))).toBeNull();
@@ -153,11 +153,42 @@ describe("a reason to deploy", () => {
 
   it("is that Vetra's own tables name the environment", async () => {
     const gate = createDeployGate(deps);
-    await licensingDb.insertInto("license_environments").values({ environment_id: "l1" }).execute();
-    await licensingDb.insertInto("app_warm_pool").values({ environment_id: "w1" }).execute();
+    await licensingDb.insertInto("license_environments").values({ environment_id: "l1", app_id: STUDIO_APP_ID }).execute();
+    await licensingDb.insertInto("app_warm_pool").values({ environment_id: "w1", app_id: STUDIO_APP_ID }).execute();
     await db.insertInto("environments").values({ id: "p1", poolState: "WARMING" }).execute();
     for (const id of ["l1", "w1", "p1"]) expect(await gate.reason(id)).not.toBeNull();
     expect(await gate.reason("nobody")).toBeNull();
+  });
+
+  it("is a licence or a spare of an App only when the App's owner has a Studio licence", async () => {
+    await appsDb
+      .insertInto("apps")
+      .values([
+        { id: "good", owner_address: `0x${"A".repeat(40)}` },
+        { id: "admins", owner_address: ADMIN },
+        { id: "some-app", owner_address: CUSTOMER },
+        { id: "lapsed", owner_address: LAPSED },
+        { id: "nobodys", owner_address: null },
+      ])
+      .execute();
+    for (const table of ["license_environments", "app_warm_pool"])
+      await licensingDb
+        .insertInto(table)
+        .values(["good", "admins", "some-app", "lapsed", "nobodys", "unknown"].map((app_id) => ({ environment_id: `${table}-${app_id}`, app_id })))
+        .execute();
+    const gate = createDeployGate(deps);
+    for (const table of ["license_environments", "app_warm_pool"]) {
+      for (const app of ["good", "admins"]) expect(await gate.reason(`${table}-${app}`), app).toBe(table);
+      // "some-app" is owned by somebody who gave themselves its licence.
+      for (const app of ["some-app", "lapsed", "nobodys", "unknown"]) expect(await gate.reason(`${table}-${app}`), app).toBeNull();
+    }
+  });
+
+  it("isn't a licence for somebody's App, also while the stricter rule only reports", async () => {
+    deps.licence = "report";
+    await appsDb.insertInto("apps").values({ id: "some-app", owner_address: CUSTOMER, production_environment_id: "e9" }).execute();
+    expect(await createDeployGate(deps).reason("e9")).toBeNull();
+    expect(await after(await signed("env", CUSTOMER))).toBeNull();
   });
 
   it("is an App only when its owner has a licence", async () => {
@@ -231,7 +262,7 @@ describe("the processor", () => {
     const p = make(state(null));
     await p.onOperations([op("late", state(null))]);
     expect(synced).not.toHaveBeenCalled();
-    await licensingDb.insertInto("license_environments").values({ environment_id: "late" }).execute();
+    await licensingDb.insertInto("license_environments").values({ environment_id: "late", app_id: STUDIO_APP_ID }).execute();
     await vi.advanceTimersByTimeAsync(2_000);
     vi.useRealTimers();
     await vi.waitFor(() => expect(synced).toHaveBeenCalledTimes(1));

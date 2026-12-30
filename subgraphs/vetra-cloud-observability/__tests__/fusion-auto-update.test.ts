@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_FUSION_TAG_PATTERN,
+  createHarborArtifactLister,
   harborArtifactsUrl,
   pickNewestTag,
   runFusionAutoUpdateOnce,
@@ -63,6 +64,20 @@ describe("harborArtifactsUrl", () => {
     );
   });
 });
+
+it.each(["example.com/app/host", "cr.vetra.io.example.com/app/host", "cr.vetra.io@example.com/app/host"])(
+  "asks nobody but our Harbor, not %s",
+  async (image) => {
+    const asked = vi.fn();
+    vi.stubGlobal("fetch", asked);
+    try {
+      await expect(createHarborArtifactLister({ username: "u", password: "p" })(image)).rejects.toThrow("our Harbor");
+      expect(asked).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);
 
 describe("runFusionAutoUpdateOnce", () => {
   const newest = [art("2026-10-01T12:00:00Z", "sha-bbbbbbbbbbbb")];

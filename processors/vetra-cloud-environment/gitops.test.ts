@@ -308,7 +308,7 @@ describe("generateValuesYaml — switchboard / connect resources", () => {
             version: null,
             selectedRessource: "VETRA_AGENT_M",
             config: {
-              package: { registry: "https://r", name: "p", version: "1.0.0" },
+              package: { registry: "https://registry.vetra.io", name: "p", version: "1.0.0" },
               env: [],
               serviceCommand: null,
               selectedRessource: null,
@@ -333,7 +333,7 @@ describe("generateValuesYaml — switchboard / connect resources", () => {
     version: null,
     selectedRessource: "VETRA_AGENT_M" as const,
     config: {
-      package: { registry: "https://r", name: "p", version: "1.0.0" },
+      package: { registry: "https://registry.vetra.io", name: "p", version: "1.0.0" },
       env: [],
       serviceCommand: null,
       selectedRessource: null,
@@ -367,7 +367,7 @@ describe("generateValuesYaml — switchboard / connect resources", () => {
             version: null,
             selectedRessource: "VETRA_AGENT_S",
             config: {
-              package: { registry: "https://r", name: "p", version: "1.0.0" },
+              package: { registry: "https://registry.vetra.io", name: "p", version: "1.0.0" },
               env: [{ name: "FOO", value: "bar", isSecret: false }],
               serviceCommand: null,
               selectedRessource: null,
@@ -396,7 +396,7 @@ describe("generateValuesYaml — switchboard / connect resources", () => {
             selectedRessource: null,
             config: {
               package: {
-                registry: "https://r.example",
+                registry: "https://registry.vetra.io",
                 name: "p",
                 version: "1.0.0",
               },
@@ -429,7 +429,7 @@ describe("generateValuesYaml — switchboard / connect resources", () => {
             version: null,
             selectedRessource: "VETRA_AGENT_XXL",
             config: {
-              package: { registry: "https://r", name: "p", version: "1.0.0" },
+              package: { registry: "https://registry.vetra.io", name: "p", version: "1.0.0" },
               env: [],
               serviceCommand: null,
               selectedRessource: null,
@@ -458,7 +458,7 @@ describe("generateValuesYaml — vetra-cli switchboard auth env", () => {
       version: null,
       selectedRessource: "VETRA_AGENT_M" as const,
       config: {
-        package: { registry: "https://r", name: pkgName, version: "1.0.0" },
+        package: { registry: "https://registry.vetra.io", name: pkgName, version: "1.0.0" },
         env: [],
         serviceCommand: null,
         selectedRessource: null,
@@ -788,7 +788,7 @@ describe("generateValuesYaml — tenant cluster issuer (ZeroSSL routing)", () =>
         version: null,
         selectedRessource: "VETRA_AGENT_S",
         config: {
-          package: { registry: "https://r", name: "p", version: "1.0.0" },
+          package: { registry: "https://registry.vetra.io", name: "p", version: "1.0.0" },
           env: [],
           serviceCommand: null,
           selectedRessource: null,
@@ -898,13 +898,14 @@ describe("generateValuesYaml — package registry", () => {
     expect(connectPayloadRegistry(yaml)).toBe(PROD);
   });
 
-  it("keeps a custom third-party registry", async () => {
-    const yaml = await generateValuesYaml(
-      dbStub,
-      envState({ ...withoutRegistry(), defaultPackageRegistry: "https://npm.example.com" }),
-      "doc-reg-custom",
-    );
-    expect(registryUrls(yaml)).toEqual(["https://npm.example.com", "https://npm.example.com"]);
+  it("takes packages from no other registry", async () => {
+    await expect(
+      generateValuesYaml(
+        dbStub,
+        envState({ ...withoutRegistry(), defaultPackageRegistry: "https://npm.example.com" }),
+        "doc-reg-custom",
+      ),
+    ).rejects.toThrow("defaultPackageRegistry");
   });
 
   it("keeps PR previews on the dev registry their CI builds publish to", async () => {
@@ -1785,7 +1786,6 @@ describe("routedGenericHosts mirrors the rendered vetra.io hosts", () => {
     ["connect pinned to a custom apex", { apexService: "CONNECT", customDomain: custom("acme.com"), services: [svc("SWITCHBOARD", "switchboard"), svc("CONNECT", "connect")] }],
     ["non-apex custom domain", { customDomain: custom("acme.com"), services: [svc("SWITCHBOARD", "switchboard"), svc("CONNECT", "connect")] }],
     ["disabled services", { services: [svc("SWITCHBOARD", "switchboard", { enabled: false }), svc("CONNECT", "web")] }],
-    ["own base domain", { genericBaseDomain: "example.org", services: [svc("SWITCHBOARD", "switchboard"), svc("CONNECT", "connect")] }],
   ];
 
   it.each(cases)("%s", async (_name, overrides) => {

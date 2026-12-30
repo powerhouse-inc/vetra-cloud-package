@@ -62,9 +62,13 @@ export function pickNewestTag(
   return best?.tag ?? null;
 }
 
+const HARBOR_HOST = "cr.vetra.io";
+
 /** Harbor v2 artifacts URL for `cr.vetra.io/<project>/<repo…>`, newest first. */
 export function harborArtifactsUrl(image: string): string {
   const [host, project, ...repo] = image.split("/");
+  // The reader's password goes along: to our Harbor only.
+  if (host !== HARBOR_HOST) throw new Error("not an image of our Harbor");
   // Harbor needs nested repository names double-encoded (a/b → a%252Fb).
   const repoPath = encodeURIComponent(encodeURIComponent(repo.join("/")));
   return `https://${host}/api/v2.0/projects/${encodeURIComponent(project)}/repositories/${repoPath}/artifacts?sort=-push_time&page_size=20&with_tag=true`;
@@ -78,6 +82,7 @@ export function createHarborArtifactLister(creds: {
   return async (image) => {
     const res = await fetch(harborArtifactsUrl(image), {
       headers: { authorization: auth, accept: "application/json" },
+      redirect: "error",
     });
     if (!res.ok) throw new Error(`harbor ${res.status} for ${image}`);
     return (await res.json()) as HarborArtifact[];

@@ -1,3 +1,4 @@
+import { tenantInQuery } from "../../processors/vetra-cloud-environment/environment-values.js";
 /** Simple HTTP GET using fetch. */
 async function httpGet<T>(url: string): Promise<T> {
   const res = await fetch(url);
@@ -100,7 +101,7 @@ export class PrometheusClient {
   }
 
   async cpuUsage(tenantId: string, range = "ONE_HOUR"): Promise<MetricSeries[]> {
-    const query = `sum(rate(container_cpu_usage_seconds_total{namespace="${tenantId}",${CONTAINER_SERIES}}[${METRIC_RANGE_VALUES[range] ?? "1h"}])) by (pod)`;
+    const query = `sum(rate(container_cpu_usage_seconds_total{namespace="${tenantInQuery(tenantId)}",${CONTAINER_SERIES}}[${METRIC_RANGE_VALUES[range] ?? "1h"}])) by (pod)`;
     return this.queryRange(query, range);
   }
 
@@ -108,7 +109,7 @@ export class PrometheusClient {
     tenantId: string,
     range = "ONE_HOUR",
   ): Promise<MetricSeries[]> {
-    const query = `sum(container_memory_working_set_bytes{namespace="${tenantId}",${CONTAINER_SERIES}}) by (pod)`;
+    const query = `sum(container_memory_working_set_bytes{namespace="${tenantInQuery(tenantId)}",${CONTAINER_SERIES}}) by (pod)`;
     return this.queryRange(query, range);
   }
 
@@ -116,7 +117,7 @@ export class PrometheusClient {
     tenantId: string,
     range = "ONE_HOUR",
   ): Promise<MetricSeries[]> {
-    const query = `sum(increase(kube_pod_container_status_restarts_total{namespace="${tenantId}"}[${METRIC_RANGE_VALUES[range] ?? "1h"}])) by (pod)`;
+    const query = `sum(increase(kube_pod_container_status_restarts_total{namespace="${tenantInQuery(tenantId)}"}[${METRIC_RANGE_VALUES[range] ?? "1h"}])) by (pod)`;
     return this.queryRange(query, range);
   }
 
@@ -127,9 +128,9 @@ export class PrometheusClient {
     const r = METRIC_RANGE_VALUES[range] ?? "1h";
     // Try OTel metric names in order of likelihood
     const queries = [
-      `sum(rate(http_server_duration_count{namespace="${tenantId}"}[${r}])) by (pod)`,
-      `sum(rate(http_server_request_duration_seconds_count{namespace="${tenantId}"}[${r}])) by (pod)`,
-      `sum(rate(http_requests_total{namespace="${tenantId}"}[${r}])) by (pod)`,
+      `sum(rate(http_server_duration_count{namespace="${tenantInQuery(tenantId)}"}[${r}])) by (pod)`,
+      `sum(rate(http_server_request_duration_seconds_count{namespace="${tenantInQuery(tenantId)}"}[${r}])) by (pod)`,
+      `sum(rate(http_requests_total{namespace="${tenantInQuery(tenantId)}"}[${r}])) by (pod)`,
     ];
     for (const query of queries) {
       const result = await this.queryRange(query, range);
@@ -145,9 +146,9 @@ export class PrometheusClient {
     const r = METRIC_RANGE_VALUES[range] ?? "1h";
     // Try OTel metric names in order — note http_server_duration is in ms, not seconds
     const queries = [
-      `histogram_quantile(0.99, sum(rate(http_server_duration_bucket{namespace="${tenantId}"}[${r}])) by (le, pod)) / 1000`,
-      `histogram_quantile(0.99, sum(rate(http_server_request_duration_seconds_bucket{namespace="${tenantId}"}[${r}])) by (le, pod))`,
-      `histogram_quantile(0.99, sum(rate(http_request_duration_seconds_bucket{namespace="${tenantId}"}[${r}])) by (le, pod))`,
+      `histogram_quantile(0.99, sum(rate(http_server_duration_bucket{namespace="${tenantInQuery(tenantId)}"}[${r}])) by (le, pod)) / 1000`,
+      `histogram_quantile(0.99, sum(rate(http_server_request_duration_seconds_bucket{namespace="${tenantInQuery(tenantId)}"}[${r}])) by (le, pod))`,
+      `histogram_quantile(0.99, sum(rate(http_request_duration_seconds_bucket{namespace="${tenantInQuery(tenantId)}"}[${r}])) by (le, pod))`,
     ];
     for (const query of queries) {
       const result = await this.queryRange(query, range);
