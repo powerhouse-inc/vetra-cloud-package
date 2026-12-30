@@ -3,6 +3,7 @@ import { isStudioAgentPackage } from "../../shared/studio-package.js";
 import type { ObservabilityDB } from "./db/schema.js";
 import { PrometheusClient } from "./prometheus.js";
 import { LokiClient } from "./loki.js";
+import { argoHealth, argoSync } from "./argo-status.js";
 import {
   createDumpResolvers,
   type DumpResolverDeps,
@@ -214,6 +215,8 @@ export function createResolvers(
 
         return {
           ...row,
+          argoSyncStatus: argoSync(row.argoSyncStatus) ?? "UNKNOWN",
+          argoHealthStatus: argoHealth(row.argoHealthStatus) ?? "UNKNOWN",
           configDriftDetected: !!row.configDriftDetected,
           tlsCertValid: row.tlsCertValid === null ? null : !!row.tlsCertValid,
           domainResolves: row.domainResolves === null ? null : !!row.domainResolves,
@@ -455,8 +458,8 @@ export function createResolvers(
         // counts + service lists (mirrors myStudioProducts' parsing).
         return rows.map((row) => ({
           ...row,
-          argoSyncStatus: health.get(row.tenantId as string)?.argoSyncStatus ?? null,
-          argoHealthStatus: health.get(row.tenantId as string)?.argoHealthStatus ?? null,
+          argoSyncStatus: argoSync(health.get(row.tenantId as string)?.argoSyncStatus),
+          argoHealthStatus: argoHealth(health.get(row.tenantId as string)?.argoHealthStatus),
           packages: parseEnvSummaryPackages(row.packages as string | null),
           services: parseEnvSummaryServices(row.services as string | null),
           orgOperators: parseOperators(row.orgOperators as string | null),
