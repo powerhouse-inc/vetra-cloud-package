@@ -4,6 +4,7 @@ import type { Kysely } from "kysely";
 import { markChangesPushed, type VetraCloudEnvironmentAction, type VetraCloudEnvironmentDocument, type VetraCloudEnvironmentState, type VetraCloudAppLink, type BackupSchedule, type VetraCloudManagedBy } from "../../document-models/vetra-cloud-environment/index.js";
 import { syncEnvironment, deleteEnvironmentFromGitops, getTenantId } from "./gitops.js";
 import { removeEnvironmentRecord, tenantIdOwner } from "./cleanup.js";
+import { reactorSnapshotMarkedDeleted } from "../../subgraphs/vetra-cloud-observability/env-existence.js";
 import type { DB } from "./schema.js";
 import type {
   AppImageProjectResolver,
@@ -445,9 +446,10 @@ export class VetraCloudEnvironmentProcessor implements IProcessor {
     if (!deletedNodeId) return undefined;
 
     // A DELETE_NODE only proves a node left some drive: any drive's writer can
-    // name any document id. So only the reversible read-model/gitops cleanup
-    // happens here; the tenant's env vars and secrets are purged solely on a
-    // proven document deletion (studio-pool's reactor `Deleted` subscription).
+    // name any document id. So the document itself has to be deleted. When that
+    // isn't recorded yet, studio-pool's reactor `Deleted` subscription cleans up;
+    // the tenant's env vars and secrets are always left to it.
+    if (!(await this.isDeleted(deletedNodeId))) return undefined;
     const removed = await removeEnvironmentRecord(this.relationalDb, deletedNodeId);
 
     if (!removed) return deletedNodeId;
@@ -468,6 +470,16 @@ export class VetraCloudEnvironmentProcessor implements IProcessor {
     }
 
     return deletedNodeId;
+  }
+
+  /** Whether the reactor recorded the document's deletion; not knowing is no. */
+  private async isDeleted(documentId: string): Promise<boolean> {
+    try {
+      return await reactorSnapshotMarkedDeleted(this.relationalDb, documentId);
+    } catch (err) {
+      logger.error(`Couldn't tell whether ${documentId} is deleted: ${String(err)}`);
+      return false;
+    }
   }
 
   async onDisconnect() {

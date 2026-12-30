@@ -1,11 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
-import { Kysely } from "kysely";
+import { Kysely, sql } from "kysely";
 import { PGliteDialect } from "kysely-pglite-dialect";
 import { up } from "./migrations.js";
 import type { DB } from "./schema.js";
 import { VetraCloudEnvironmentProcessor } from "./processor.js";
 import { getTenantId } from "./gitops.js";
+
+const removedFromGit = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("./gitops.js", async (original) => ({
+  ...(await original<object>()),
+  deleteEnvironmentFromGitops: removedFromGit,
+}));
 
 let db: Kysely<DB>;
 beforeEach(async () => {
@@ -112,12 +118,44 @@ describe("processor: a drive DELETE_NODE never destroys tenant configuration", (
       context: { documentType: "powerhouse/document-drive", documentId: "someone-elses-drive" },
     }) as never;
 
-  beforeEach(() => purgeTenant.mockClear());
+  beforeEach(() => {
+    purgeTenant.mockClear();
+    removedFromGit.mockClear();
+  });
 
-  it("a foreign drive's DELETE_NODE of a live env purges no env vars or secrets", async () => {
-    await db.insertInto("environments").values({ id: "victim", tenantId: "t-victim", owner: "0xv" } as never).execute();
+  const victim = () =>
+    db.insertInto("environments").values({ id: "victim", tenantId: "t-victim", owner: "0xv", subdomain: "shop" } as never).execute();
+  const ids = () => db.selectFrom("environments").select("id").execute();
+  /** The reactor's own record of its documents, as in its database. */
+  const inReactor = async (documentId: string, isDeleted: boolean) => {
+    await sql`create schema if not exists reactor`.execute(db);
+    await sql`create table if not exists reactor."DocumentSnapshot" ("documentId" text, "isDeleted" boolean)`.execute(db);
+    await sql`insert into reactor."DocumentSnapshot" values (${documentId}, ${isDeleted})`.execute(db);
+  };
+
+  it("of a live environment changes nothing: any drive's writer can name any document", async () => {
+    await victim();
+    await inReactor("victim", false);
     await processor().onOperations([deleteNode("victim")]);
+    expect(await ids()).toStrictEqual([{ id: "victim" }]);
+    expect(removedFromGit).not.toHaveBeenCalled();
     expect(purgeTenant).not.toHaveBeenCalled();
+  });
+
+  it("removes the environment once its document is deleted, its variables stay for the proven deletion", async () => {
+    await victim();
+    await inReactor("victim", true);
+    await processor().onOperations([deleteNode("victim")]);
+    expect(await ids()).toStrictEqual([]);
+    expect(removedFromGit).toHaveBeenCalledWith(getTenantId("shop", "victim"));
+    expect(purgeTenant).not.toHaveBeenCalled();
+  });
+
+  it("changes nothing when the reactor can't tell", async () => {
+    await victim();
+    await processor().onOperations([deleteNode("victim")]);
+    expect(await ids()).toStrictEqual([{ id: "victim" }]);
+    expect(removedFromGit).not.toHaveBeenCalled();
   });
 
   it("a failed DELETE_NODE (operation error) changes nothing", async () => {
