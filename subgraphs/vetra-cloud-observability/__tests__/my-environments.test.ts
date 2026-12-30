@@ -126,6 +126,35 @@ describe("myEnvironments", () => {
     expect(byId.draft).toMatchObject({ argoHealthStatus: null, argoSyncStatus: null });
   });
 
+  it("lists an environment that sleeps, and one whose status has a new name", async () => {
+    await seedEnv({ id: "asleep", owner: ME, tenantId: "t-asleep" });
+    await seedEnv({ id: "odd", owner: ME, tenantId: "t-odd" });
+    const status = {
+      argoSyncStatus: "SYNCED",
+      argoLastSyncedAt: null,
+      argoMessage: null,
+      configDriftDetected: 0,
+      tlsCertValid: null,
+      tlsCertExpiresAt: null,
+      domainResolves: null,
+      updatedAt: "2026-12-30T10:00:00Z",
+    };
+    await db
+      .insertInto("environment_status")
+      .values([
+        { ...status, tenantId: "t-asleep", argoHealthStatus: "SUSPENDED" },
+        { ...status, tenantId: "t-odd", argoHealthStatus: "SOMETHING_NEW" },
+      ])
+      .execute();
+    const out = (await makeResolvers().Query.myEnvironments(
+      null,
+      { scope: "MINE" },
+      { user: { address: ME } },
+    )) as Array<{ id: string; argoHealthStatus: string | null }>;
+    const byId = Object.fromEntries(out.map((e) => [e.id, e.argoHealthStatus]));
+    expect(byId).toEqual({ asleep: "SUSPENDED", odd: "UNKNOWN" });
+  });
+
   it("exposes the App link (appId / appRole / prNumber), null for standalone envs", async () => {
     await seedEnv({ id: "standalone", owner: ME });
     await seedEnv({ id: "prod", owner: ME, appId: "app-1", appRole: "PRODUCTION" });

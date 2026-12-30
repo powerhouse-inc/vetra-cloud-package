@@ -506,7 +506,7 @@ export const schema: DocumentNode = gql`
   }
 
   enum ArgoSyncStatus { SYNCED, OUT_OF_SYNC, UNKNOWN }
-  enum ArgoHealthStatus { HEALTHY, DEGRADED, PROGRESSING, MISSING, UNKNOWN }
+  enum ArgoHealthStatus { HEALTHY, DEGRADED, PROGRESSING, SUSPENDED, MISSING, UNKNOWN }
   enum PodPhase { RUNNING, PENDING, SUCCEEDED, FAILED, UNKNOWN }
   enum EventType { NORMAL, WARNING }
   enum TenantService { CONNECT, SWITCHBOARD, CLINT, FUSION }
