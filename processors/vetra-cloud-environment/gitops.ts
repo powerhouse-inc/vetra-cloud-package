@@ -29,6 +29,7 @@ import {
   WORKFLOWS_MASTER_KEY,
   type SecretsService,
 } from "../../subgraphs/vetra-cloud-secrets/services/secrets-service.js";
+import { ATTACHMENT_SIGNING_KEY } from "../../subgraphs/vetra-apps/settings/names.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -674,6 +675,8 @@ async function generateClintBlock(
   baseDomain: string,
   tenantId: string,
   secretsService: SecretsService | null,
+  /** Vetra makes this environment's attachment signing secret (the platform Switchboard's). */
+  signsAttachments: boolean,
 ): Promise<string> {
   const clintServices = (state.services ?? []).filter(
     (s) => s.type === "CLINT" && s.enabled,
@@ -776,6 +779,13 @@ async function generateClintBlock(
     // names). This is the load-bearing line for "secrets must not leak to
     // git": classifyEnv() + the conditional below.
     for (const e of envVars) {
+      // Not the document's to set. Where Vetra's isn't made yet, an agent added
+      // now runs without one until the Switchboard changes next: an agent
+      // needn't restart the Switchboard, but the secret would.
+      if (signsAttachments && e.name === ATTACHMENT_SIGNING_KEY) {
+        logger.warn(`${e.name} is set by Vetra Cloud; the document's own value for tenant ${tenantId} isn't used`);
+        continue;
+      }
       const kind = classifyEnv(e);
       const value = e.value ?? "";
       if (kind === "secret") {
@@ -1696,6 +1706,7 @@ export async function generateValuesYaml(
     state.genericBaseDomain ?? "vetra.io",
     tenantId,
     secretsService,
+    switchboardEnabled,
   );
 
   // Connect runtime config + installed packages — composed into the single
@@ -1990,6 +2001,86 @@ ${livekitBlock}
 }
 
 // ---------------------------------------------------------------------------
+// Attachment signing secret
+// ---------------------------------------------------------------------------
+
+/** How long a sync waits for the secret store. */
+const SECRET_STORE_WAIT_MS = 10_000;
+
+/**
+ * Makes the secret a Switchboard signs attachment downloads with, unless the
+ * tenant has one, also one set by hand before the name was reserved: as a
+ * secret, or as a variable, which a secret of the same name would beat in the
+ * pod. A store that fails or doesn't answer never stops the sync; a later one
+ * asks again.
+ */
+export async function ensureAttachmentSigningSecret(
+  secrets: Pick<SecretsService, "listEnvVars" | "ensureSecret">,
+  tenantId: string,
+  waitMs = SECRET_STORE_WAIT_MS,
+): Promise<void> {
+  const ensure = async () => {
+    const vars = await secrets.listEnvVars(tenantId);
+    if (vars.some((v) => v.key === ATTACHMENT_SIGNING_KEY)) return;
+    await secrets.ensureSecret(tenantId, ATTACHMENT_SIGNING_KEY, () => randomBytes(32).toString("hex"));
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tooLong = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`no answer in ${waitMs} ms`)), waitMs);
+  });
+  try {
+    await Promise.race([ensure(), tooLong]);
+  } catch (err) {
+    logger.warn(`Failed to ensure ${ATTACHMENT_SIGNING_KEY} for tenant ${tenantId}: ${String(err)}`);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** What the chart puts into the Switchboard's pod from its own values: not its hosts or its scaling. */
+const SWITCHBOARD_POD_KEYS =
+  /^(replicaCount|image|service|env|envConfigMap|envFrom|livenessProbe|readinessProbe|securityContext|resources|persistence):/;
+
+/** Blocks that add to the Switchboard's env while they are on; nothing else in them reaches it. */
+const SWITCHBOARD_ENV_BLOCKS = ["tenantSecretsController", "docling", "paperless", "speckle", "livekit"];
+
+/**
+ * What of the rendered values reaches the Switchboard's pod. Only what is known
+ * to: a block that is off, missing or new here counts as nothing, so an
+ * environment rendered by an older version doesn't look changed. When the chart
+ * takes more from the values for the Switchboard, it belongs here too.
+ */
+function switchboardPodValues(yaml: string): string {
+  const kept = SWITCHBOARD_ENV_BLOCKS.filter((b) => new RegExp(`^${b}:\\n {2}enabled: true$`, "m").test(yaml));
+  if (/^livekit:\n {2}enabled: true\n {2}recording:\n {4}enabled: true$/m.test(yaml)) kept.push("recording");
+  let inSwitchboard = false;
+  let key = "";
+  for (const line of yaml.split("\n")) {
+    if (/^\s*(#|$)/.test(line)) continue;
+    if (/^\S/.test(line)) [inSwitchboard, key] = [line === "switchboard:", ""];
+    else if (/^ {2}[^\s-]/.test(line)) key = line.trim();
+    if (inSwitchboard && SWITCHBOARD_POD_KEYS.test(key)) kept.push(line);
+  }
+  return kept.join("\n");
+}
+
+/** Whether the values run a Switchboard at all. */
+const runsSwitchboard = (yaml: string) =>
+  /^switchboard:\n {2}enabled: true$/m.test(yaml) && !/^global:\n {2}disabled: true$/m.test(yaml);
+
+/**
+ * Whether these values run a Switchboard that restarts for them. A new tenant
+ * secret restarts it too (Reloader): without this, one would restart for a
+ * change of Connect or of a domain, and all of them if every environment were
+ * rendered again.
+ */
+function restartsSwitchboard(before: string | null, after: string): boolean {
+  if (!runsSwitchboard(after)) return false;
+  if (before === null || !runsSwitchboard(before)) return true;
+  return switchboardPodValues(before) !== switchboardPodValues(after);
+}
+
+// ---------------------------------------------------------------------------
 // Sync — persistent working-clone approach
 // ---------------------------------------------------------------------------
 
@@ -2216,6 +2307,10 @@ async function syncEnvironmentEphemeral(
         needsDatabase(state) && !DISABLED_STATUSES.has(state.status),
       ),
     );
+    const before = existsSync(valuesPath) ? readFileSync(valuesPath, "utf-8") : null;
+    if (secretsService && restartsSwitchboard(before, yaml)) {
+      await ensureAttachmentSigningSecret(secretsService, tenantId);
+    }
     writeFileSync(valuesPath, yaml, "utf-8");
     logger.info(`Wrote values file to ${valuesPath}`);
 
