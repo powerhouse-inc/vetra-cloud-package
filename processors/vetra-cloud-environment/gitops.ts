@@ -779,6 +779,9 @@ async function generateClintBlock(
     // names). This is the load-bearing line for "secrets must not leak to
     // git": classifyEnv() + the conditional below.
     for (const e of envVars) {
+      // Not the document's to set. Where Vetra's isn't made yet, an agent added
+      // now runs without one until the Switchboard changes next: an agent
+      // needn't restart the Switchboard, but the secret would.
       if (signsAttachments && e.name === ATTACHMENT_SIGNING_KEY) {
         logger.warn(`${e.name} is set by Vetra Cloud; the document's own value for tenant ${tenantId} isn't used`);
         continue;
@@ -2034,21 +2037,36 @@ export async function ensureAttachmentSigningSecret(
   }
 }
 
-/** The values the chart makes the Switchboard's pod from; its hosts aren't among them. */
+/** What the chart puts into the Switchboard's pod from its own values: not its hosts or its scaling. */
+const SWITCHBOARD_POD_KEYS =
+  /^(replicaCount|image|service|env|envConfigMap|envFrom|livenessProbe|readinessProbe|securityContext|resources|persistence):/;
+
+/** Blocks that add to the Switchboard's env while they are on; nothing else in them reaches it. */
+const SWITCHBOARD_ENV_BLOCKS = ["tenantSecretsController", "docling", "paperless", "speckle", "livekit"];
+
+/**
+ * What of the rendered values reaches the Switchboard's pod. Only what is known
+ * to: a block that is off, missing or new here counts as nothing, so an
+ * environment rendered by an older version doesn't look changed. When the chart
+ * takes more from the values for the Switchboard, it belongs here too.
+ */
 function switchboardPodValues(yaml: string): string {
-  const lines = yaml.split("\n").filter((l) => l.trim() !== "" && !l.trim().startsWith("#"));
-  const kept: string[] = [];
-  let block = "";
+  const kept = SWITCHBOARD_ENV_BLOCKS.filter((b) => new RegExp(`^${b}:\\n {2}enabled: true$`, "m").test(yaml));
+  if (/^livekit:\n {2}enabled: true\n {2}recording:\n {4}enabled: true$/m.test(yaml)) kept.push("recording");
+  let inSwitchboard = false;
   let key = "";
-  for (const line of lines) {
-    if (/^\S/.test(line)) [block, key] = [line, ""];
+  for (const line of yaml.split("\n")) {
+    if (/^\s*(#|$)/.test(line)) continue;
+    if (/^\S/.test(line)) [inSwitchboard, key] = [line === "switchboard:", ""];
     else if (/^ {2}[^\s-]/.test(line)) key = line.trim();
-    if (block === "global:" ? key.startsWith("disabled:") : /^(tenantSecretsController|docling|paperless|speckle|livekit):/.test(block))
-      kept.push(line);
-    else if (block === "switchboard:" && !/^(ingress|additionalIngresses):/.test(key)) kept.push(line);
+    if (inSwitchboard && SWITCHBOARD_POD_KEYS.test(key)) kept.push(line);
   }
   return kept.join("\n");
 }
+
+/** Whether the values run a Switchboard at all. */
+const runsSwitchboard = (yaml: string) =>
+  /^switchboard:\n {2}enabled: true$/m.test(yaml) && !/^global:\n {2}disabled: true$/m.test(yaml);
 
 /**
  * Whether these values run a Switchboard that restarts for them. A new tenant
@@ -2057,8 +2075,9 @@ function switchboardPodValues(yaml: string): string {
  * rendered again.
  */
 function restartsSwitchboard(before: string | null, after: string): boolean {
-  if (!/^switchboard:\n {2}enabled: true$/m.test(after) || /^global:\n {2}disabled: true$/m.test(after)) return false;
-  return before === null || switchboardPodValues(before) !== switchboardPodValues(after);
+  if (!runsSwitchboard(after)) return false;
+  if (before === null || !runsSwitchboard(before)) return true;
+  return switchboardPodValues(before) !== switchboardPodValues(after);
 }
 
 // ---------------------------------------------------------------------------

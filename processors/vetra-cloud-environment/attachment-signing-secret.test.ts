@@ -26,7 +26,7 @@ import {
 type Service = VetraCloudEnvironmentState["services"][number];
 const service = (type: Service["type"], over: Partial<Service> = {}): Service => ({
   type,
-  prefix: type.toLowerCase(),
+  prefix: type.toLowerCase().replace("_", "-"),
   enabled: true,
   url: null,
   status: "ACTIVE",
@@ -138,6 +138,16 @@ describe("the Switchboard's attachment signing secret", () => {
   /** What runs today: deployed before Vetra made this secret. */
   const deployedBefore = (over: Partial<VetraCloudEnvironmentState> = {}) => sync(over, null);
   const values = () => git(["show", `main:${VALUES}`], bare);
+  /** Changes what is deployed: an older or a later Vetra rendered it. */
+  const rendered = (change: (yaml: string) => string) => {
+    const dir = mkdtempSync(join(root, "other-"));
+    git(["clone", "--quiet", "--branch", "main", bare, "."], dir);
+    const after = change(values());
+    expect(after).not.toBe(values());
+    writeFileSync(join(dir, VALUES), `${after}\n`, "utf-8");
+    git(["-c", "user.name=other", "-c", "user.email=other@test", "commit", "-qam", "other render"], dir);
+    git(["push", "--quiet", "origin", "main"], dir);
+  };
 
   it("is made for a new environment, and reaches neither Git nor the log", async () => {
     await sync();
@@ -189,6 +199,52 @@ describe("the Switchboard's attachment signing secret", () => {
   ])("doesn't restart a running Switchboard by itself: %s", async (_name, over) => {
     await deployedBefore();
     await sync(over);
+    expect(await stored()).toBeNull();
+  });
+
+  const CONNECT_NEXT = service("CONNECT", { version: "v6.3.22" });
+
+  it.each<[string, (yaml: string) => string]>([
+    ["before an add-on existed", (y) => y.replace(/^livekit:\n(?: .*(?:\n|$))*/m, "")],
+    ["with an add-on this code doesn't know", (y) => `${y}\nwhiteboard:\n  enabled: false\n  size: 5Gi`],
+    ["with other comments", (y) => y.replace(/^ {2}# \/health and.*$/m, "  # Another explanation.")],
+    ["with other scaling, which isn't the pod's", (y) => y.replace("  autoscaling:\n    enabled: false", "  autoscaling:\n    enabled: false\n    maxReplicas: 1")],
+  ])("a change of Connect doesn't restart a Switchboard rendered %s", async (_name, change) => {
+    await deployedBefore();
+    rendered(change);
+    await sync({ services: [service("SWITCHBOARD"), CONNECT_NEXT] });
+    expect(values()).toContain("tag: v6.3.22");
+    expect(await stored()).toBeNull();
+  });
+
+  it("another owner of an add-on doesn't restart the Switchboard", async () => {
+    const services = [service("SWITCHBOARD"), service("CONNECT"), service("SPECKLE")];
+    await deployedBefore({ services, owner: `0x${"a".repeat(40)}` });
+    await sync({ services, owner: `0x${"b".repeat(40)}` });
+    expect(values()).toContain("b".repeat(40));
+    expect(await stored()).toBeNull();
+  });
+
+  // The chart gives the Switchboard their address, or their keys.
+  it.each<[string, Service["type"][], Service["type"][]]>([
+    ["DOCLING", [], ["DOCLING"]],
+    ["PAPERLESS", [], ["PAPERLESS"]],
+    ["SPECKLE", [], ["SPECKLE"]],
+    ["LIVEKIT", [], ["LIVEKIT"]],
+    ["LIVEKIT_RECORDING beside LIVEKIT", ["LIVEKIT"], ["LIVEKIT", "LIVEKIT_RECORDING"]],
+    ["LIVEKIT off again", ["LIVEKIT"], []],
+  ])("comes with an add-on that restarts the Switchboard: %s", async (_name, had, has) => {
+    const base = [service("SWITCHBOARD"), service("CONNECT")];
+    // Speckle's package is there already: only the add-on itself changes.
+    const packages = [{ name: "speckle-package", version: "1.0.1", registry: "https://registry.vetra.io" }];
+    await deployedBefore({ packages, services: [...base, ...had.map((t) => service(t))] });
+    await sync({ packages, services: [...base, ...has.map((t) => service(t))] });
+    expect(await stored()).not.toBeNull();
+  });
+
+  it("doesn't come with a recorder that has no voice server: nothing runs", async () => {
+    await deployedBefore();
+    await sync({ services: [service("SWITCHBOARD"), service("CONNECT"), service("LIVEKIT_RECORDING")] });
     expect(await stored()).toBeNull();
   });
 
