@@ -30,7 +30,7 @@ const ONE_LINE = /^[^\u0000-\u0008\u000a-\u001f\u007f\u0085\u2028\u2029]*$/;
 const BASE_DOMAIN = "vetra.io";
 const SERVICE_TYPES = new Set([
   "CLINT", "CONNECT", "DOCLING", "FUSION", "LIVEKIT", "LIVEKIT_RECORDING",
-  "PAPERLESS", "SPECKLE", "SWITCHBOARD", "WORKFLOWS",
+  "PAPERLESS", "SPECKLE", "STUDIO_WORKER", "SWITCHBOARD", "WORKFLOWS",
 ]);
 
 /** First labels under vetra.io that are Vetra's, or would pass for it. */

@@ -22,6 +22,7 @@ const SERVICE_ORDER = {
   SPECKLE: true,
   LIVEKIT: true,
   LIVEKIT_RECORDING: true,
+  STUDIO_WORKER: true,
 } satisfies Record<VetraCloudEnvironmentServiceType, true>;
 const SERVICE_TYPES = Object.keys(
   SERVICE_ORDER,

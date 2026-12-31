@@ -4,6 +4,7 @@ import {
   generateValuesYaml,
 } from "./gitops.js";
 import { MANAGED_MARKER, isManagedValues } from "./gc.js";
+import { environmentProblems } from "./environment-values.js";
 import {
   resolveGenericHost,
   effectiveApexType,
@@ -12,6 +13,8 @@ import {
   switchboardHasReadyEndpoint,
   effectivePackages,
   SPECKLE_ADDON_PACKAGE_DEFAULT,
+  STUDIO_ADDON_PACKAGE_DEFAULT,
+  mayHaveStudioWorker,
   routedGenericHosts,
 } from "./gitops.js";
 import type { VetraCloudEnvironmentState } from "../../document-models/vetra-cloud-environment/index.js";
@@ -1846,5 +1849,133 @@ describe("generateValuesYaml — livekit", () => {
     expect(VetraCloudEnvironmentServiceTypeSchema.parse("LIVEKIT")).toBe("LIVEKIT");
     const s = envState({ services: [voice(true)] } as Parameters<typeof envState>[0]);
     expect(isTypeAtApex(s, "LIVEKIT")).toBe(false);
+  });
+});
+
+describe("generateValuesYaml — studio worker", () => {
+  const LISTED = "c497cfbd-0000-4000-8000-000000000001";
+  const svc = (type: "SWITCHBOARD" | "CONNECT" | "STUDIO_WORKER", prefix: string, enabled = true) =>
+    ({
+      type,
+      prefix,
+      enabled,
+      url: null,
+      status: "ACTIVE",
+      version: null,
+      config: null,
+      selectedRessource: null,
+    }) as const;
+  const worker = (enabled = true) => svc("STUDIO_WORKER", "studio-worker", enabled);
+  const others = [svc("SWITCHBOARD", "switchboard"), svc("CONNECT", "connect")];
+  const packages = [{ name: "minesweeper", version: "1.0.6", registry: "https://registry.vetra.io" }];
+  const state = (services: unknown[], extra: Partial<VetraCloudEnvironmentState> = {}) =>
+    envState({ services, packages, ...extra } as Parameters<typeof envState>[0]);
+  const render = (services: unknown[], documentId = LISTED, extra: Partial<VetraCloudEnvironmentState> = {}) =>
+    generateValuesYaml(dbStub, state(services, extra), documentId);
+  const block = (yaml: string) => yaml.slice(yaml.indexOf("\nstudioWorker:\n") + 1);
+  const packageLists = (yaml: string) =>
+    [...yaml.matchAll(/PH_REGISTRY_PACKAGES: "([^"]*)"/g)].map((m) => m[1]);
+  const OFF = "studioWorker:\n  enabled: false\n";
+
+  beforeEach(() => {
+    vi.stubEnv("STUDIO_WORKER_ENVIRONMENTS", `someone-else, ${LISTED}`);
+    vi.stubEnv("STUDIO_ADDON_PACKAGE", "");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("on for a listed environment, with its id", async () => {
+    const yaml = await render([...others, worker()]);
+    expect(block(yaml)).toBe(`studioWorker:\n  enabled: true\n  environmentId: "${LISTED}"\n`);
+    const list = `minesweeper@1.0.6,${STUDIO_ADDON_PACKAGE_DEFAULT}`;
+    expect(packageLists(yaml)).toEqual([list, list]);
+  });
+
+  it("on in the document but not listed: enabled: false, and no package", async () => {
+    for (const setting of ["someone-else", `${LISTED}0`, LISTED.slice(0, 8), "", " , ", "*"]) {
+      vi.stubEnv("STUDIO_WORKER_ENVIRONMENTS", setting);
+      const yaml = await render([...others, worker()]);
+      expect(block(yaml)).toBe(OFF);
+      expect(yaml).not.toContain("workos-studio");
+      // Byte for byte what the environment got without the service.
+      expect(yaml).toBe(await render(others));
+    }
+  });
+
+  it("always emitted", async () => {
+    for (const services of [[], others, [...others, worker(false)]]) {
+      const yaml = await render(services);
+      expect(block(yaml)).toBe(OFF);
+      expect(yaml).not.toContain("workos-studio");
+    }
+  });
+
+  it("never at the apex", async () => {
+    expect(isTypeAtApex(state([worker()]), "STUDIO_WORKER")).toBe(false);
+    expect(routedGenericHosts(state([...others, worker()]))).toEqual(
+      routedGenericHosts(state(others)),
+    );
+    // A lone service keeps the bare host beside it.
+    const yaml = await render([svc("CONNECT", "connect"), worker()]);
+    expect(yaml).toMatch(/host: "?test\.vetra\.io"?$/m);
+  });
+
+  it("a version the user chose stays", async () => {
+    const chosen = { name: "@froid1911/workos-studio", version: "9.9.9", registry: "https://registry.vetra.io" };
+    const s = state([worker()], { packages: [chosen] });
+    expect(effectivePackages(s, LISTED)).toEqual([{ name: chosen.name, version: "9.9.9" }]);
+  });
+
+  it("takes the package of STUDIO_ADDON_PACKAGE", () => {
+    vi.stubEnv("STUDIO_ADDON_PACKAGE", "@froid1911/workos-studio@0.2.0-dev.1");
+    expect(effectivePackages(state([worker()], { packages: [] }), LISTED)).toEqual([
+      { name: "@froid1911/workos-studio", version: "0.2.0-dev.1" },
+    ]);
+  });
+
+  it("adds no package when nobody says which environment it is", () => {
+    expect(effectivePackages(state([worker()], { packages: [] }))).toEqual([]);
+  });
+
+  it("turning it on changes nothing of the other packages", async () => {
+    const off = await render(others);
+    const on = await render([...others, worker()]);
+    // Without the add-on's own package and block, both renderings are the same.
+    const without = (yaml: string) =>
+      yaml
+        .replaceAll(`,${STUDIO_ADDON_PACKAGE_DEFAULT}`, "")
+        .replace(/,\{\\"packageName\\":\\"@froid1911\/workos-studio\\"[^}]*\}/, "")
+        .replace(block(yaml), "");
+    expect(without(on)).toBe(without(off));
+  });
+
+  it("is a service type a document may have", async () => {
+    const { VetraCloudEnvironmentServiceTypeSchema } = await import(
+      "../../document-models/vetra-cloud-environment/v1/gen/schema/zod.js"
+    );
+    expect(VetraCloudEnvironmentServiceTypeSchema.parse("STUDIO_WORKER")).toBe("STUDIO_WORKER");
+    expect(environmentProblems(state([worker()]))).toEqual([]);
+  });
+});
+
+describe("mayHaveStudioWorker", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("is only who the setting names", () => {
+    expect(mayHaveStudioWorker("b", "a,b , c")).toBe(true);
+    expect(mayHaveStudioWorker("d", "a,b,c")).toBe(false);
+    expect(mayHaveStudioWorker("a b", "a b,c")).toBe(true);
+    expect(mayHaveStudioWorker("", "a,,b,")).toBe(false);
+    expect(mayHaveStudioWorker("a", "")).toBe(false);
+  });
+
+  it("reads STUDIO_WORKER_ENVIRONMENTS, and names nobody without it", () => {
+    vi.stubEnv("STUDIO_WORKER_ENVIRONMENTS", undefined);
+    expect(mayHaveStudioWorker("a")).toBe(false);
+    vi.stubEnv("STUDIO_WORKER_ENVIRONMENTS", "a");
+    expect(mayHaveStudioWorker("a")).toBe(true);
   });
 });

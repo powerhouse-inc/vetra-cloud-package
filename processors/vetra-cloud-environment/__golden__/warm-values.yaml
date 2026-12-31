@@ -299,3 +299,5 @@ livekit:
   enabled: false
   recording:
     enabled: false
+studioWorker:
+  enabled: false

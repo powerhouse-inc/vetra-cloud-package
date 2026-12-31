@@ -108,6 +108,7 @@ export const VetraCloudEnvironmentServiceTypeSchema = z.enum([
   "SPECKLE",
   "LIVEKIT",
   "LIVEKIT_RECORDING",
+  "STUDIO_WORKER",
   "SWITCHBOARD",
 ]);
 
