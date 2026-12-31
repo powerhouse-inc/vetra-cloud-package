@@ -1,4 +1,4 @@
-import { environmentProblems } from "./environment-values.js";
+import { environmentProblems, isKnownServiceType } from "./environment-values.js";
 import { execFile, execFileSync } from "node:child_process";
 import { writeFileSync, mkdirSync, rmSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -928,7 +928,8 @@ async function generateLivekitBlock(
  * Whether an environment may have the Studio Worker: it is on the list of
  * `STUDIO_WORKER_ENVIRONMENTS`, document ids with commas; empty: nobody. Asked
  * where the values are written, because anybody can write any service into a
- * document of their own.
+ * document of their own. The list names environments, not owners: a new owner
+ * keeps the worker and the Studio's AI key.
  */
 export function mayHaveStudioWorker(
   documentId: string,
@@ -954,7 +955,14 @@ function generateStudioWorkerBlock(
   state: VetraCloudEnvironmentState,
   documentId: string,
 ): string {
-  if (!isStudioWorkerOn(state, documentId)) return `studioWorker:\n  enabled: false`;
+  if (!isStudioWorkerOn(state, documentId)) {
+    if (state.services.some((s) => s.type === "STUDIO_WORKER" && s.enabled)) {
+      logger.warn(
+        `${documentId} has the Studio Worker on but isn't on STUDIO_WORKER_ENVIRONMENTS: left out`,
+      );
+    }
+    return `studioWorker:\n  enabled: false`;
+  }
   return `studioWorker:\n  enabled: true\n  environmentId: ${yamlQuote(documentId)}`;
 }
 
@@ -966,7 +974,7 @@ function generateStudioWorkerBlock(
 export const STUDIO_ADDON_PACKAGE_DEFAULT = "@froid1911/workos-studio@0.1.0";
 
 function studioAddonPackageSpec(): string {
-  return process.env.STUDIO_ADDON_PACKAGE || STUDIO_ADDON_PACKAGE_DEFAULT;
+  return process.env.STUDIO_ADDON_PACKAGE?.trim() || STUDIO_ADDON_PACKAGE_DEFAULT;
 }
 
 /**
@@ -1561,6 +1569,8 @@ export async function generateValuesYaml(
   if (problems.length > 0) {
     throw new Error(`${documentId} has values it can't have: ${problems.slice(0, 10).join(", ")}`);
   }
+  // Nothing below sees a service this version doesn't know.
+  state = { ...state, services: state.services.filter((s) => isKnownServiceType(s.type)) };
   const subdomain = state.genericSubdomain!;
   const tenantId = getTenantId(subdomain, documentId);
   const name = toKebabCase(state.label ?? "unnamed");
