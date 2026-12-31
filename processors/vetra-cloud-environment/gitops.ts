@@ -1,4 +1,4 @@
-import { environmentProblems } from "./environment-values.js";
+import { environmentProblems, isKnownServiceType } from "./environment-values.js";
 import { execFile, execFileSync } from "node:child_process";
 import { writeFileSync, mkdirSync, rmSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -925,6 +925,59 @@ async function generateLivekitBlock(
 }
 
 /**
+ * Whether an environment may have the Studio Worker: it is on the list of
+ * `STUDIO_WORKER_ENVIRONMENTS`, document ids with commas; empty: nobody. Asked
+ * where the values are written, because anybody can write any service into a
+ * document of their own. The list names environments, not owners: a new owner
+ * keeps the worker and the Studio's AI key.
+ */
+export function mayHaveStudioWorker(
+  documentId: string,
+  setting: string | undefined = process.env.STUDIO_WORKER_ENVIRONMENTS,
+): boolean {
+  if (documentId === "") return false;
+  return (setting ?? "").split(",").some((id) => id.trim() === documentId);
+}
+
+function isStudioWorkerOn(state: VetraCloudEnvironmentState, documentId: string): boolean {
+  return (
+    mayHaveStudioWorker(documentId) &&
+    state.services.some((s) => s.type === "STUDIO_WORKER" && s.enabled)
+  );
+}
+
+/**
+ * Values block for the tenant's build worker of WorkOS Studio (vetra.io add-on
+ * "Studio Worker"). The chart owns the image, the cage and the secrets.
+ * Emitted unconditionally so the key always exists.
+ */
+function generateStudioWorkerBlock(
+  state: VetraCloudEnvironmentState,
+  documentId: string,
+): string {
+  if (!isStudioWorkerOn(state, documentId)) {
+    if (state.services.some((s) => s.type === "STUDIO_WORKER" && s.enabled)) {
+      logger.warn(
+        `${documentId} has the Studio Worker on but isn't on STUDIO_WORKER_ENVIRONMENTS: left out`,
+      );
+    }
+    return `studioWorker:\n  enabled: false`;
+  }
+  return `studioWorker:\n  enabled: true\n  environmentId: ${yamlQuote(documentId)}`;
+}
+
+/**
+ * The package of WorkOS Studio. Auto-installed while the Studio Worker add-on is
+ * on; override per processor with the STUDIO_ADDON_PACKAGE env, like
+ * SPECKLE_ADDON_PACKAGE.
+ */
+export const STUDIO_ADDON_PACKAGE_DEFAULT = "@froid1911/workos-studio@0.1.0";
+
+function studioAddonPackageSpec(): string {
+  return process.env.STUDIO_ADDON_PACKAGE?.trim() || STUDIO_ADDON_PACKAGE_DEFAULT;
+}
+
+/**
  * The Powerhouse package that brings the Speckle document model and editor
  * into switchboard and Connect. Auto-installed while the SPECKLE add-on is on;
  * override per processor with the SPECKLE_ADDON_PACKAGE env (`name@version`,
@@ -953,20 +1006,25 @@ function parsePackageSpec(spec: string): { name: string; version: string | null 
  * The package list every consumer renders from — switchboard's and Connect's
  * PH_REGISTRY_PACKAGES and Connect's runtime `packages` array — so they can
  * never diverge. It is `state.packages` plus any add-on-derived packages
- * (currently Speckle's), which are computed, never stored: switching the
- * add-on off drops them again. A package the user added under the same name
- * wins over the add-on default.
+ * (Speckle's and WorkOS Studio's), which are computed, never stored: switching
+ * the add-on off drops them again. A package the user added under the same name
+ * wins over the add-on default. Without a `documentId` no environment is on
+ * the Studio Worker's list.
  */
 export function effectivePackages(
   state: VetraCloudEnvironmentState,
+  documentId = "",
 ): { name: string; version: string | null }[] {
   const packages = (state.packages ?? []).map((p) => ({
     name: p.name,
     version: p.version ?? null,
   }));
-  if (isSpeckleEnabled(state)) {
-    const speckle = parsePackageSpec(speckleAddonPackageSpec());
-    if (!packages.some((p) => p.name === speckle.name)) packages.push(speckle);
+  const addOns: string[] = [];
+  if (isSpeckleEnabled(state)) addOns.push(speckleAddonPackageSpec());
+  if (isStudioWorkerOn(state, documentId)) addOns.push(studioAddonPackageSpec());
+  for (const spec of addOns) {
+    const addOn = parsePackageSpec(spec);
+    if (!packages.some((p) => p.name === addOn.name)) packages.push(addOn);
   }
   return packages;
 }
@@ -1511,6 +1569,8 @@ export async function generateValuesYaml(
   if (problems.length > 0) {
     throw new Error(`${documentId} has values it can't have: ${problems.slice(0, 10).join(", ")}`);
   }
+  // Nothing below sees a service this version doesn't know.
+  state = { ...state, services: state.services.filter((s) => isKnownServiceType(s.type)) };
   const subdomain = state.genericSubdomain!;
   const tenantId = getTenantId(subdomain, documentId);
   const name = toKebabCase(state.label ?? "unnamed");
@@ -1583,7 +1643,7 @@ export async function generateValuesYaml(
     ? `\n  persistence:\n    kind: emptyDir`
     : "";
 
-  const packages = effectivePackages(state);
+  const packages = effectivePackages(state, documentId);
   const phPackages = packages
     .map((p) => `${p.name}@${p.version ?? "latest"}`)
     .join(",");
@@ -1689,6 +1749,7 @@ export async function generateValuesYaml(
   const paperlessBlock = generatePaperlessBlock(state);
   const speckleBlock = generateSpeckleBlock(state);
   const livekitBlock = await generateLivekitBlock(db, state, tenantId);
+  const studioWorkerBlock = generateStudioWorkerBlock(state, documentId);
   const clintBlock = await generateClintBlock(
     state,
     documentId,
@@ -1986,6 +2047,7 @@ ${doclingBlock}
 ${paperlessBlock}
 ${speckleBlock}
 ${livekitBlock}
+${studioWorkerBlock}
 `;
 }
 

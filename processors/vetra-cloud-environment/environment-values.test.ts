@@ -85,7 +85,11 @@ describe("environmentProblems", () => {
     ["studio", env({ studioInstanceId: 'x"' })],
     ["App", env({ app: { appId: "x y", role: "PREVIEW", gitRef: null, imageProject: null, prNumber: null } })],
     ["App's image project", env({ app: { appId: "x", role: "PREVIEW", gitRef: null, imageProject: "../x", prNumber: null } })],
-    ["type", service({ type: "X" })],
+    ["type in small letters", service({ type: "connect" })],
+    ["type with a line break", service({ type: "CONNECT\nX" })],
+    ["type that is too long", service({ type: "X".repeat(65) })],
+    ["type that starts with a digit", service({ type: "1X" })],
+    ["type that is no text", service({ type: ["CONNECT"] })],
     ["kind of a value", service({ version: { a: 1 } })],
   ])("refuses a wrong %s", (_what, state) => {
     expect(environmentProblems(state)).toHaveLength(1);
@@ -93,6 +97,12 @@ describe("environmentProblems", () => {
 
   it("names the field, not the value", () => {
     expect(environmentProblems(service({ version: "v1\nsecret" }))).toEqual(["services[0].version"]);
+  });
+
+  it("takes a type it doesn't know yet, if it has a type's form", () => {
+    for (const type of ["X", "FUTURE_ADDON_2", "X".repeat(64)]) {
+      expect(environmentProblems(service({ type }))).toEqual([]);
+    }
   });
 
   it.each(["switchboard", "www", "registry", "cr", "argocd", "openbao", "connect", "staging"])(

@@ -14,12 +14,22 @@ export interface PodReadiness {
   phase: string | null;
 }
 
+import { isKnownServiceType } from "../../processors/vetra-cloud-environment/environment-values.js";
+
 interface EnvServiceEntry {
   type?: string;
   enabled?: boolean;
 }
 
-/** Number of enabled services in an environment record's `services` JSON. */
+/**
+ * Whether a service's pods don't show among the environment's: the Studio Worker
+ * runs in the `…-studio` namespace, and for an unknown type nothing is rendered.
+ */
+function runsElsewhere(type: string | undefined): boolean {
+  return type !== undefined && (type === "STUDIO_WORKER" || !isKnownServiceType(type));
+}
+
+/** Number of enabled services that have pods in an environment record's `services` JSON. */
 export function enabledServiceCount(servicesRaw: unknown): number {
   let arr: unknown = servicesRaw;
   if (typeof servicesRaw === "string") {
@@ -30,8 +40,9 @@ export function enabledServiceCount(servicesRaw: unknown): number {
     }
   }
   if (!Array.isArray(arr)) return 0;
-  return (arr as EnvServiceEntry[]).filter((s) => s && s.enabled === true)
-    .length;
+  return (arr as EnvServiceEntry[]).filter(
+    (s) => s && s.enabled === true && !runsElsewhere(s.type),
+  ).length;
 }
 
 function podIsReady(p: PodReadiness): boolean {

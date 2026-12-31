@@ -18,6 +18,15 @@ const ready = (n: number): PodReadiness[] =>
   Array.from({ length: n }, () => ({ ready: 1, phase: "RUNNING" }));
 
 describe("enabledServiceCount", () => {
+  it("leaves out what runs no pod in the environment's namespace", () => {
+    const services = [
+      { type: "CONNECT", enabled: true },
+      { type: "STUDIO_WORKER", enabled: true },
+      { type: "FUTURE_ADDON", enabled: true },
+    ];
+    expect(enabledServiceCount(services)).toBe(1);
+    expect(coreServicesReady(services, ready(1))).toBe(true);
+  });
   it("counts only enabled services from a JSON string", () => {
     expect(enabledServiceCount(SERVICES_2)).toBe(2);
     expect(enabledServiceCount(SERVICES_1_DISABLED)).toBe(1);

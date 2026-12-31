@@ -113,6 +113,7 @@ enum VetraCloudEnvironmentServiceType {
   SPECKLE
   LIVEKIT
   LIVEKIT_RECORDING
+  STUDIO_WORKER
 }
 
 enum ServiceStatus {

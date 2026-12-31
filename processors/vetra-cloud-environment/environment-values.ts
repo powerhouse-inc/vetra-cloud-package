@@ -27,11 +27,23 @@ const GIT_REF = /^[A-Za-z0-9][A-Za-z0-9._/#-]{0,255}$/;
 // eslint-disable-next-line no-control-regex
 const ONE_LINE = /^[^\u0000-\u0008\u000a-\u001f\u007f\u0085\u2028\u2029]*$/;
 
+/** The form of a service type, one that a later version of the model adds too. */
+const SERVICE_TYPE = /^[A-Z][A-Z0-9_]{0,63}$/;
+
 const BASE_DOMAIN = "vetra.io";
 const SERVICE_TYPES = new Set([
   "CLINT", "CONNECT", "DOCLING", "FUSION", "LIVEKIT", "LIVEKIT_RECORDING",
-  "PAPERLESS", "SPECKLE", "SWITCHBOARD", "WORKFLOWS",
+  "PAPERLESS", "SPECKLE", "STUDIO_WORKER", "SWITCHBOARD", "WORKFLOWS",
 ]);
+
+/**
+ * Whether this version knows a service type. One it doesn't know is no problem
+ * with a document, or its environment could no longer be deployed, put to sleep
+ * or terminated; but nothing is rendered for it.
+ */
+export function isKnownServiceType(type: string): boolean {
+  return SERVICE_TYPES.has(type);
+}
 
 /** First labels under vetra.io that are Vetra's, or would pass for it. */
 const RESERVED = new Set([
@@ -104,7 +116,7 @@ export function environmentProblems(state: VetraCloudEnvironmentState): string[]
   need("studioInstanceId", state.studioInstanceId, maybe(text(ID)));
 
   list("services", state.services, (path, s) => {
-    need(`${path}.type`, s.type, (v) => SERVICE_TYPES.has(v as string));
+    need(`${path}.type`, s.type, text(SERVICE_TYPE, 64));
     need(`${path}.prefix`, s.prefix, maybe(text(LABEL)));
     need(`${path}.version`, s.version, maybe(text(VERSION)));
     if (!s.config) return;
