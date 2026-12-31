@@ -164,7 +164,8 @@ export function createDumpResolvers(deps: DumpResolverDeps) {
             source: "MANUAL",
           },
         );
-        await applyRetention(repo, deleteObject, args.tenantId, "MANUAL", RETENTION.MANUAL);
+        // The one just asked for counts, but isn't ready yet: room for it now.
+        await applyRetention(repo, deleteObject, args.tenantId, "MANUAL", RETENTION.MANUAL - 1);
 
         return toGraphql(dump, null);
       },

@@ -65,6 +65,30 @@ describe("applyRetention", () => {
     expect(await repo.getById(d1.id)).toBeNull();
   });
 
+  // A database that sleeps fails its dump every night. Counted as a dump, each
+  // failure pushed out a good one, until none was left.
+  it("never gives up a good dump for a failed one", async () => {
+    const good = [await dump("SCHEDULED", 1), await dump("SCHEDULED", 2), await dump("SCHEDULED", 3)];
+    for (let day = 4; day <= 12; day++) {
+      await dump("SCHEDULED", day, false);
+      await applyRetention(repo, vi.fn(async () => undefined), "t1", "SCHEDULED", 3);
+    }
+    for (const d of good) expect(await repo.getById(d.id)).not.toBeNull();
+    const failed = (await repo.listBySource("t1", "SCHEDULED")).filter((r) => r.status === "FAILED");
+    expect(failed).toHaveLength(3);
+  });
+
+  it("gives up the oldest good dump once a newer one is ready, not while it is made", async () => {
+    const old = await dump("SCHEDULED", 1);
+    const next = await repo.create({
+      documentId: "doc", tenantId: "t1", requestedBy: "x", now: new Date(Date.UTC(2026, 4, 2)), source: "SCHEDULED",
+    });
+    const none = vi.fn(async () => undefined);
+    expect(await applyRetention(repo, none, "t1", "SCHEDULED", 1)).toEqual([]);
+    await repo.markReady(next.id, "t1/next.dump", 1, new Date(Date.UTC(2026, 4, 2)));
+    expect(await applyRetention(repo, none, "t1", "SCHEDULED", 1)).toEqual([old.id]);
+  });
+
   it("deletes FAILED rows (no S3 key) without calling S3", async () => {
     const failed = await dump("PRE_RESTORE", 1, false);
     await dump("PRE_RESTORE", 2);
