@@ -81,6 +81,9 @@ export const PURGE_KEPT_KEYS = new Set<string>([WORKFLOWS_MASTER_KEY]);
  *     VETRA_OBSERVABILITY_CONSENT (+ CI, npm_config_node_linker,
  *     VETRA_CLOUD_RENOWN_URL): vetra-studio-pool/create-env.ts, as document
  *     env routed by the gitops processor
+ *   - PH_ATTACHMENT_URL_SIGNING_SECRET, once and never replaced: the gitops
+ *     processor (gitops.ts) for a platform Switchboard, and
+ *     vetra-apps/settings/deliver.ts for an instance
  *   - VETRA_GATE_TOKEN: vetra-apps/settings/deliver.ts, the licence gate's
  *     token of a shared instance (vetra-apps/gate/service.ts)
  */

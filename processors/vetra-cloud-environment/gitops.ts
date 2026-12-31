@@ -29,6 +29,7 @@ import {
   WORKFLOWS_MASTER_KEY,
   type SecretsService,
 } from "../../subgraphs/vetra-cloud-secrets/services/secrets-service.js";
+import { ATTACHMENT_SIGNING_KEY } from "../../subgraphs/vetra-apps/settings/names.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -674,6 +675,8 @@ async function generateClintBlock(
   baseDomain: string,
   tenantId: string,
   secretsService: SecretsService | null,
+  /** Vetra makes this environment's attachment signing secret (the platform Switchboard's). */
+  signsAttachments: boolean,
 ): Promise<string> {
   const clintServices = (state.services ?? []).filter(
     (s) => s.type === "CLINT" && s.enabled,
@@ -776,6 +779,10 @@ async function generateClintBlock(
     // names). This is the load-bearing line for "secrets must not leak to
     // git": classifyEnv() + the conditional below.
     for (const e of envVars) {
+      if (signsAttachments && e.name === ATTACHMENT_SIGNING_KEY) {
+        logger.warn(`${e.name} is set by Vetra Cloud; the document's own value for tenant ${tenantId} isn't used`);
+        continue;
+      }
       const kind = classifyEnv(e);
       const value = e.value ?? "";
       if (kind === "secret") {
@@ -1696,6 +1703,7 @@ export async function generateValuesYaml(
     state.genericBaseDomain ?? "vetra.io",
     tenantId,
     secretsService,
+    switchboardEnabled,
   );
 
   // Connect runtime config + installed packages — composed into the single
@@ -1990,6 +1998,70 @@ ${livekitBlock}
 }
 
 // ---------------------------------------------------------------------------
+// Attachment signing secret
+// ---------------------------------------------------------------------------
+
+/** How long a sync waits for the secret store. */
+const SECRET_STORE_WAIT_MS = 10_000;
+
+/**
+ * Makes the secret a Switchboard signs attachment downloads with, unless the
+ * tenant has one, also one set by hand before the name was reserved: as a
+ * secret, or as a variable, which a secret of the same name would beat in the
+ * pod. A store that fails or doesn't answer never stops the sync; a later one
+ * asks again.
+ */
+export async function ensureAttachmentSigningSecret(
+  secrets: Pick<SecretsService, "listEnvVars" | "ensureSecret">,
+  tenantId: string,
+  waitMs = SECRET_STORE_WAIT_MS,
+): Promise<void> {
+  const ensure = async () => {
+    const vars = await secrets.listEnvVars(tenantId);
+    if (vars.some((v) => v.key === ATTACHMENT_SIGNING_KEY)) return;
+    await secrets.ensureSecret(tenantId, ATTACHMENT_SIGNING_KEY, () => randomBytes(32).toString("hex"));
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tooLong = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`no answer in ${waitMs} ms`)), waitMs);
+  });
+  try {
+    await Promise.race([ensure(), tooLong]);
+  } catch (err) {
+    logger.warn(`Failed to ensure ${ATTACHMENT_SIGNING_KEY} for tenant ${tenantId}: ${String(err)}`);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The values the chart makes the Switchboard's pod from; its hosts aren't among them. */
+function switchboardPodValues(yaml: string): string {
+  const lines = yaml.split("\n").filter((l) => l.trim() !== "" && !l.trim().startsWith("#"));
+  const kept: string[] = [];
+  let block = "";
+  let key = "";
+  for (const line of lines) {
+    if (/^\S/.test(line)) [block, key] = [line, ""];
+    else if (/^ {2}[^\s-]/.test(line)) key = line.trim();
+    if (block === "global:" ? key.startsWith("disabled:") : /^(tenantSecretsController|docling|paperless|speckle|livekit):/.test(block))
+      kept.push(line);
+    else if (block === "switchboard:" && !/^(ingress|additionalIngresses):/.test(key)) kept.push(line);
+  }
+  return kept.join("\n");
+}
+
+/**
+ * Whether these values run a Switchboard that restarts for them. A new tenant
+ * secret restarts it too (Reloader): without this, one would restart for a
+ * change of Connect or of a domain, and all of them if every environment were
+ * rendered again.
+ */
+function restartsSwitchboard(before: string | null, after: string): boolean {
+  if (!/^switchboard:\n {2}enabled: true$/m.test(after) || /^global:\n {2}disabled: true$/m.test(after)) return false;
+  return before === null || switchboardPodValues(before) !== switchboardPodValues(after);
+}
+
+// ---------------------------------------------------------------------------
 // Sync — persistent working-clone approach
 // ---------------------------------------------------------------------------
 
@@ -2216,6 +2288,10 @@ async function syncEnvironmentEphemeral(
         needsDatabase(state) && !DISABLED_STATUSES.has(state.status),
       ),
     );
+    const before = existsSync(valuesPath) ? readFileSync(valuesPath, "utf-8") : null;
+    if (secretsService && restartsSwitchboard(before, yaml)) {
+      await ensureAttachmentSigningSecret(secretsService, tenantId);
+    }
     writeFileSync(valuesPath, yaml, "utf-8");
     logger.info(`Wrote values file to ${valuesPath}`);
 
