@@ -74,6 +74,10 @@ const CONNECT_SUBSCHEMA = {
               url: { type: "string" },
               name: { type: ["string", "null"] },
               icon: { type: ["string", "null"] },
+              // Client mode: which of instance.remoteBackends serves it, and
+              // `sync: false` for no copy in the browser.
+              backend: { type: "string", minLength: 1 },
+              sync: { type: "boolean" },
             },
           },
         },
@@ -114,6 +118,52 @@ const CONNECT_SUBSCHEMA = {
         url: { type: "string", default: "https://www.renown.id" },
         networkId: { type: "string", default: "eip155" },
         chainId: { type: "number", default: 1 },
+      },
+    },
+    // Which reactor Connect runs, and where. "router" is its client mode: it
+    // reads and writes shared drives on the Switchboards listed here. Mirrors
+    // `connectRuntimeInstanceSchema` of @powerhousedao/shared, which the
+    // published runtime-config.schema.json leaves out.
+    // `router.newDrives` isn't taken: with it, a drive that somebody makes
+    // would no longer stay in their own browser.
+    instance: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        namespace: { type: ["string", "null"], default: null },
+        reactorWorker: { type: "boolean", default: false },
+        reactorClient: {
+          type: "string",
+          enum: ["in-process", "worker", "remote", "router"],
+        },
+        remoteBackends: {
+          type: "array",
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["name", "url"],
+            properties: {
+              name: { type: "string", minLength: 1 },
+              // The address of any drive on it.
+              url: { type: "string", minLength: 1 },
+              requestTimeoutMs: { type: "integer", minimum: 1 },
+              breaker: {
+                anyOf: [
+                  { const: false },
+                  {
+                    type: "object",
+                    additionalProperties: false,
+                    properties: {
+                      failures: { type: "integer", minimum: 1 },
+                      openMs: { type: "integer", minimum: 0 },
+                    },
+                  },
+                ],
+              },
+              realtime: { type: "boolean" },
+            },
+          },
+        },
       },
     },
     // The reactor's own permission checks. They have to be the same here and on
@@ -181,7 +231,10 @@ const validate: ValidateFunction = ajv.compile(
  * overrides, fall back to bundled defaults"); anything else must conform.
  */
 export function validateRuntimeConfig(json: unknown): ValidationResult {
-  if (validate(json)) return { ok: true };
+  if (validate(json)) {
+    const issues = clientModeIssues(json as EditableConfig);
+    return issues.length > 0 ? { ok: false, issues } : { ok: true };
+  }
   const issues: RuntimeConfigIssue[] = (validate.errors ?? []).map(
     (e: ErrorObject) => ({
       path: e.instancePath || "/",
@@ -189,4 +242,47 @@ export function validateRuntimeConfig(json: unknown): ValidationResult {
     }),
   );
   return { ok: false, issues };
+}
+
+type EditableConfig = {
+  connect?: {
+    instance?: { reactorClient?: string; remoteBackends?: { name: string }[] };
+    drives?: { defaultDrives?: { backend?: string; sync?: boolean }[] };
+  };
+};
+
+/**
+ * What the schema can't say: settings of the client mode that don't fit
+ * together. Connect wouldn't open with them, or would go on copying a drive.
+ */
+function clientModeIssues({ connect }: EditableConfig): RuntimeConfigIssue[] {
+  const issues: RuntimeConfigIssue[] = [];
+  const at = "/connect/instance/remoteBackends";
+  const names = new Set<string>();
+  for (const [i, { name }] of (
+    connect?.instance?.remoteBackends ?? []
+  ).entries()) {
+    if (names.has(name)) {
+      const message = `"${name}" is there already`;
+      issues.push({ path: `${at}/${i}/name`, message });
+    }
+    names.add(name);
+  }
+  if (connect?.instance?.reactorClient === "router" && names.size === 0) {
+    issues.push({ path: at, message: "the router needs at least one" });
+  }
+  for (const [i, { backend, sync }] of (
+    connect?.drives?.defaultDrives ?? []
+  ).entries()) {
+    const path = `/connect/drives/defaultDrives/${i}`;
+    if (backend !== undefined && !names.has(backend)) {
+      const message = `there is no "${backend}" among connect.instance.remoteBackends`;
+      issues.push({ path: `${path}/backend`, message });
+    }
+    if (sync === false && backend === undefined) {
+      const message = "false needs a backend that serves the drive";
+      issues.push({ path: `${path}/sync`, message });
+    }
+  }
+  return issues;
 }
