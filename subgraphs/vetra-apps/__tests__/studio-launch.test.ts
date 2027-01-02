@@ -483,6 +483,27 @@ describe("setStudioProductDrive (F7b)", () => {
     ).toStrictEqual({ connect: { drives: { defaultDrives: [drive, other] } } });
     expect(withDefaultDrive(JSON.stringify({ connect: { drives: { defaultDrives: [drive] } } }), drive)).toBeNull();
   });
+
+  it("withDefaultDrive makes no copy in the browser where Connect runs in client mode", () => {
+    const drive = { url: "https://s.example/d/x", name: "X" };
+    const firstOf = (instance: object) =>
+      JSON.parse(withDefaultDrive(JSON.stringify({ connect: { instance } }), drive)!).connect.drives.defaultDrives[0];
+    const remoteBackends = [
+      { name: "other", url: "https://other.example/d/a" },
+      { name: "own", url: "https://s.example/d/calendar" },
+    ];
+    expect(firstOf({ reactorClient: "router", remoteBackends })).toStrictEqual({
+      ...drive,
+      backend: "own",
+      sync: false,
+    });
+    // Not in client mode, or on a Switchboard that isn't among them: as ever.
+    expect(firstOf({ reactorClient: "in-process", remoteBackends })).toStrictEqual(drive);
+    expect(firstOf({ remoteBackends })).toStrictEqual(drive);
+    expect(
+      firstOf({ reactorClient: "router", remoteBackends: remoteBackends.slice(0, 1) }),
+    ).toStrictEqual(drive);
+  });
 });
 
 describe("owner and CI deployments record their trigger", () => {

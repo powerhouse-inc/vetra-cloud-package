@@ -4442,6 +4442,9 @@ export async function studioDeploymentFor(
   return d;
 }
 
+const originOf = (url: unknown): string | null =>
+  typeof url === "string" && URL.canParse(url) ? new URL(url).origin : null;
+
 /**
  * The runtime config with `drive` first among Connect's default drives, or
  * null when it is already there. A corrupt stored config is replaced.
@@ -4468,7 +4471,23 @@ export function withDefaultDrive(
     ? drives.defaultDrives
     : [];
   if (list.some((d) => asObject(d).url === drive.url)) return null;
-  drives.defaultDrives = [{ url: drive.url, name: drive.name }, ...list];
+  // In Connect's client mode a drive without these two would still be copied
+  // into each browser, and kept in step there.
+  const instance = asObject(connect.instance);
+  const backends: unknown[] = Array.isArray(instance.remoteBackends)
+    ? instance.remoteBackends
+    : [];
+  const backend =
+    instance.reactorClient === "router"
+      ? backends
+          .map(asObject)
+          .find(({ url }) => originOf(url) === originOf(drive.url))?.name
+      : undefined;
+  const first = {
+    ...{ url: drive.url, name: drive.name },
+    ...(typeof backend === "string" && { backend, sync: false }),
+  };
+  drives.defaultDrives = [first, ...list];
   connect.drives = drives;
   config.connect = connect;
   return JSON.stringify(config);
